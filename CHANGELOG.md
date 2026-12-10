@@ -4,12 +4,20 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Evaluation-domain bounded-degree rational reconstruction for arbitrary support,
+  including zero locators and odd-characteristic fields.
+
 ### Changed
 
-- Switched the runtime ring dependency from the retired `univariate` to
-  its successor `poly-ring` (rev-pinned, `default-features = false`).
-  The public surface, wire fixtures, and error mapping are unchanged;
-  the runtime dependency set remains `{fgf, poly-ring}`, asserted by CI.
+- Renamed the package to `key-equation-engine` and migrated to the public
+  `fgf 4.3.2` and `poly-ring 2.1.2` APIs.
+- Corrected signed erasure/Forney/correction formulas for odd characteristic.
+- Stage and validate corrections before committing, preserving input on failure.
+- Geometry and coordinate misuse now panic with context; unsuccessful decoding
+  and resource failures remain typed outcomes. Parameter construction is infallible.
+- Removed the placeholder parallel feature and duplicated batch-inversion code.
 
 ## 0.0.0 (2026-08-17)
 

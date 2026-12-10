@@ -1,41 +1,50 @@
 [package]
-name = "syndrome-engine"
-version = "0.0.0"
+name = "key-equation-engine"
+version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.93"
 license = "MIT"
-publish = false
-description = "Bounded-distance Reed-Solomon / BCH decoding via the key equation: syndromes, Berlekamp-Massey and Euclidean solvers, Chien search, Forney."
+repository = "https://github.com/nanithefkuc/key-equation-engine"
+description = "Bounded-distance Reed-Solomon / BCH decoding via the key equation: syndromes, Berlekamp-Massey and Euclidean solvers, Chien search, Forney, and evaluation-domain rational reconstruction."
+readme = "README.md"
 categories = ["algorithms", "mathematics", "no-std"]
-exclude = ["/.github", "/.plans"]
+keywords = ["reed-solomon", "bch", "decoding", "berlekamp-massey", "finite-field"]
+# Package the library, tests, benchmarks, and release documents.
+# Cargo also includes the manifest, lockfile, and generated package metadata.
+include = [
+    "/src/**",
+    "/tests/**",
+    "/benches/**",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+]
 
 [features]
 default = ["std", "simd"]
 std = ["fgf/std", "poly-ring/std"]
-# simd implies std, as in fgf and gfm: fgf's backend cache is a LazyLock, and a
-# simd-without-std combination would compile and silently run scalar.
-simd = ["std", "fgf/simd"]
-# Optional block/interleave-axis parallelism. Off by default; must not enter
-# default or no-std builds.
-parallel = ["std", "dep:rayon"]
-# syndrome-engine's own unstable surface, for benchmarks and downstream
+# simd implies std, as in fgf, gfm, and poly-ring: fgf's backend cache is a
+# LazyLock, and a simd-without-std combination would compile and silently run
+# scalar.
+simd = ["std", "fgf/simd", "poly-ring/simd"]
+simd512 = ["simd", "fgf/simd512"]
+# key-equation-engine's own unstable surface, for benchmarks and downstream
 # experimentation. Not a compatibility promise. Distinct from fgf's and
 # poly-ring's `internals`, which this crate deliberately does not take.
 internals = []
 
 [dependencies]
-# Field arithmetic and packed-buffer vector kernels, pinned by rev: a
-# floating dependency is a format-break risk when the dependency feeds wire
-# bytes. This rev matches `poly-ring`'s own pin so cargo resolves one copy.
-# Adding `Gf8D` (the classical `0x11D` RS field) to the test matrix is a
-# one-line follow-up now that fgf's field split has landed.
-fgf = { git = "https://github.com/nanithefkuc/fgf", rev = "68cae1fa058e1900e24b9eb564efeb0189ad0f78" }
+# Field arithmetic and packed-buffer vector kernels, pinned to the exact
+# registry release `poly-ring` itself resolves: one `fgf` copy in the tree.
+# Allocation supplies the public batch-inversion workspace helpers.
+fgf = { version = "=4.4.0", default-features = false, features = ["alloc"] }
 # Every polynomial operation: syndrome evaluation, the truncated-EEA
-# key-equation primitive, Chien search, Hasse/formal derivatives. Bare
-# (`default-features = false`) so the `fft` composition and with it
-# `butterfly-fft` never enter this crate's dependency tree.
-poly-ring = { git = "https://github.com/nanithefkuc/poly-ring", rev = "4e11703375008dfdacdfe37e87f48b5ee5ed942e", default-features = false }
-rayon = { version = "1", optional = true }
+# key-equation primitive, rational reconstruction, Chien search, Hasse/formal
+# derivatives. Bare (`default-features = false`) so the `fft` composition and
+# with it `butterfly-fft` never enter this crate's dependency tree. `poly-ring`
+# carries `gfm` transitively (GF(2) elimination for its root surface); that is
+# upstream's business — this crate never touches it.
+poly-ring = { version = "=2.2.0", default-features = false }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }

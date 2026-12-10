@@ -1,0 +1,378 @@
+//! The evaluation-domain rational reconstruction: admissible normalized
+//! output over binary and odd-prime fields, support containing zero, zero
+//! locators, even and odd redundancy, the `R = 0` / `t = 0` endpoints, and
+//! typed undecodability. Each success case runs the codec side of the
+//! contract: exact division to the message and re-evaluation against the
+//! received word.
+
+mod common;
+
+use common::{Gf8B, Mersenne31};
+use fgf::{Elem, FieldBuffer, FieldElem as _};
+use key_equation_engine::error::ReconstructionError;
+use key_equation_engine::reconstruct::{Reconstruction, reconstruct};
+use poly_ring::eval::interpolate_lagrange;
+use poly_ring::poly::Polynomial;
+
+/// Distinct presentation-indexed support, optionally including zero.
+/// Reconstruction does not require a multiplicative generator.
+fn support<F: FieldBuffer>(m: usize, zero: bool) -> Vec<Elem<F>> {
+    let start = usize::from(!zero);
+    (start..start + m)
+        .map(|index| Elem::<F>::from_index(index as u128).expect("bounded support index"))
+        .collect()
+}
+
+/// The plan modulus `M = Π(X − s)` over the support.
+fn plan_modulus<F: FieldBuffer>(points: &[Elem<F>]) -> Polynomial<F> {
+    let mut modulus = Polynomial::<F>::one().expect("one");
+    for &point in points {
+        modulus = modulus
+            .multiply_x_plus(point.neg())
+            .expect("modulus factor");
+    }
+    modulus
+}
+
+/// One codec-shaped reconstruction case: message `f` of degree `< k`,
+/// codeword `f(s)`, `errors` nonzero additive corruptions, interpolation of
+/// the received word, reconstruction, and the codec-side checks — exact
+/// division back to `f`, admissibility bounds, monic normalization, the
+/// cofactor relation, and re-evaluation against the received word.
+fn codec_case<F: FieldBuffer>(
+    m: usize,
+    k: usize,
+    t: usize,
+    errors: usize,
+    zero_support: bool,
+    seed: u64,
+) {
+    assert!(errors <= t, "case setup");
+    let points = support::<F>(m, zero_support);
+    let modulus = plan_modulus::<F>(&points);
+    let mut state = seed;
+
+    // Message polynomial of degree < k.
+    let degree =
+        usize::try_from(common::advance(&mut state) % u64::try_from(k).expect("dimension"))
+            .expect("degree");
+    let mut message = Vec::with_capacity(degree + 1);
+    for index in 0..=degree {
+        let value = if index == degree {
+            // A nonzero leading coefficient keeps the degree honest.
+            common::nonzero_elem::<F>(&mut state)
+        } else {
+            common::noise_elem::<F>(&mut state)
+        };
+        message.push(value);
+    }
+    let f = Polynomial::from_coefficients(&message).expect("message");
+
+    // Codeword and corrupted received word.
+    let codeword: Vec<Elem<F>> = points.iter().map(|&point| f.evaluate(point)).collect();
+    let mut error_positions = common::distinct_positions(m, errors, seed ^ 0x9E37);
+    error_positions.sort();
+    let mut received = codeword.clone();
+    for &position in &error_positions {
+        let magnitude = common::nonzero_elem::<F>(&mut state);
+        received[position] = received[position].add(magnitude);
+    }
+
+    // The codec's interpolant of the received word over the support.
+    let interpolant =
+        interpolate_lagrange::<F>(&points, &received).expect("interpolant over distinct support");
+
+    let reconstruction = reconstruct(&modulus, &interpolant, k, t).expect("reconstruction");
+    let Reconstruction {
+        numerator,
+        denominator,
+    } = reconstruction;
+
+    // Normalization: the denominator is monic by its leading coefficient.
+    assert_eq!(
+        denominator.leading_coefficient(),
+        Some(Elem::<F>::ONE),
+        "denominator must be monic"
+    );
+    // Admissibility bounds.
+    let locator_degree = denominator.degree().expect("nonzero denominator");
+    assert!(locator_degree <= t, "denominator degree within the budget");
+    if !numerator.is_zero() {
+        let numerator_degree = numerator.degree().expect("nonzero numerator");
+        assert!(
+            numerator_degree < k + locator_degree,
+            "numerator degree below k + deg E"
+        );
+    }
+    // Cofactor relation: N ≡ E·R (mod M).
+    assert_eq!(
+        denominator
+            .multiply_mod(&interpolant, &modulus)
+            .expect("relation"),
+        numerator,
+        "numerator must be the canonical locator·interpolant mod modulus"
+    );
+    // The codec's exact division recovers the message, in every
+    // characteristic.
+    let recovered = numerator
+        .divide_exact(&denominator)
+        .expect("exact division");
+    assert_eq!(recovered, f, "N/E must be the message polynomial");
+    // Re-evaluation against the received word: every corrupted position is
+    // a denominator root (the locator is not promised minimal, so it may
+    // also cover clean points — only this direction is contractual).
+    for &index in &error_positions {
+        assert!(
+            denominator.evaluate(points[index]).is_zero(),
+            "corrupted position {index} must be a denominator root"
+        );
+    }
+}
+
+#[test]
+fn reconstructs_bounded_error_patterns_over_the_binary_row() {
+    // Even redundancy (m − k = 4, t = 2) and odd redundancy (m − k = 3,
+    // t = 1), with and without zero in the support.
+    codec_case::<Gf8B>(6, 2, 2, 0, false, 0xC001);
+    codec_case::<Gf8B>(6, 2, 2, 1, false, 0xC002);
+    codec_case::<Gf8B>(6, 2, 2, 2, true, 0xC003);
+    codec_case::<Gf8B>(6, 3, 1, 1, true, 0xC004);
+    codec_case::<Gf8B>(9, 4, 2, 2, true, 0xC005);
+    codec_case::<Gf8B>(9, 4, 2, 1, false, 0xC006);
+    codec_case::<Gf8B>(10, 3, 3, 3, true, 0xC007); // m − k = 7, t = 3
+    codec_case::<Gf8B>(15, 9, 3, 2, false, 0xC008);
+}
+
+#[test]
+fn reconstructs_bounded_error_patterns_over_the_odd_prime_row() {
+    // The Mersenne prime row: same plans, where the locator's leading
+    // coefficient and the evaluator's signs are no longer self-cancelling.
+    codec_case::<Mersenne31>(6, 2, 2, 0, false, 0xC101);
+    codec_case::<Mersenne31>(6, 2, 2, 1, true, 0xC102);
+    codec_case::<Mersenne31>(6, 2, 2, 2, false, 0xC103);
+    codec_case::<Mersenne31>(6, 3, 1, 1, true, 0xC104);
+    codec_case::<Mersenne31>(9, 4, 2, 2, true, 0xC105);
+    codec_case::<Mersenne31>(10, 3, 3, 2, false, 0xC106);
+    codec_case::<Mersenne31>(15, 9, 3, 3, true, 0xC107);
+}
+
+#[test]
+fn zero_received_polynomial_returns_the_unit_ratio() {
+    let points = support::<Gf8B>(6, true);
+    let modulus = plan_modulus::<Gf8B>(&points);
+    let zero = Polynomial::<Gf8B>::zero();
+    let reconstruction = reconstruct(&modulus, &zero, 2, 2).expect("zero interpolant");
+    assert!(reconstruction.numerator.is_zero());
+    assert!(reconstruction.denominator.is_one());
+
+    let points = support::<Mersenne31>(5, false);
+    let modulus = plan_modulus::<Mersenne31>(&points);
+    let reconstruction =
+        reconstruct(&modulus, &Polynomial::zero(), 2, 1).expect("zero interpolant");
+    assert!(reconstruction.numerator.is_zero());
+    assert!(reconstruction.denominator.is_one());
+}
+
+#[test]
+fn zero_error_budget_returns_the_interpolant_only_below_the_dimension() {
+    let points = support::<Gf8B>(6, false);
+    let modulus = plan_modulus::<Gf8B>(&points);
+    // deg R < k: the interpolant is its own message over the unit locator.
+    let interpolant = Polynomial::from_coefficients(&[
+        Elem::<Gf8B>::from_raw(0x11),
+        Elem::<Gf8B>::from_raw(0x22),
+    ])
+    .expect("low-degree interpolant");
+    let reconstruction = reconstruct(&modulus, &interpolant, 3, 0).expect("t=0 admissible");
+    assert_eq!(reconstruction.numerator, interpolant);
+    assert!(reconstruction.denominator.is_one());
+
+    // deg R ≥ k with t = 0: the locator is forced to the unit and the
+    // numerator degree bound cannot hold — typed failure.
+    let interpolant = Polynomial::from_coefficients(&[
+        Elem::<Gf8B>::from_raw(0x11),
+        Elem::<Gf8B>::from_raw(0x22),
+        Elem::<Gf8B>::from_raw(0x33),
+    ])
+    .expect("degree-2 interpolant");
+    assert_eq!(
+        reconstruct(&modulus, &interpolant, 2, 0),
+        Err(ReconstructionError::Undecodable)
+    );
+}
+
+#[test]
+fn zero_error_budget_returns_the_interpolant_over_the_odd_prime_row() {
+    let points = support::<Mersenne31>(6, true);
+    let modulus = plan_modulus::<Mersenne31>(&points);
+    let interpolant =
+        Polynomial::from_coefficients(&[Elem::<Mersenne31>::from_residue(5).expect("residue")])
+            .expect("constant interpolant");
+    let reconstruction = reconstruct(&modulus, &interpolant, 3, 0).expect("t=0 admissible");
+    assert_eq!(reconstruction.numerator, interpolant);
+    assert!(reconstruction.denominator.is_one());
+    let interpolant = Polynomial::from_coefficients(&[
+        Elem::<Mersenne31>::from_residue(5).expect("residue"),
+        Elem::<Mersenne31>::ONE,
+    ])
+    .expect("degree-one interpolant");
+    assert_eq!(
+        reconstruct(&modulus, &interpolant, 1, 0),
+        Err(ReconstructionError::Undecodable)
+    );
+}
+
+#[test]
+fn interpolant_between_dimension_and_stop_fails_typed() {
+    // A valid-geometry interpolant of degree in [k, k+t): the stopped EEA
+    // lands on the interpolant over the unit locator, whose numerator
+    // degree violates the bound — and no admissible pair exists, since a
+    // message within `t` disagreements would force the interpolant degree
+    // to at least `m − t ≥ k + t`.
+    for zero_support in [false, true] {
+        let points = support::<Gf8B>(6, zero_support);
+        let modulus = plan_modulus::<Gf8B>(&points);
+        let interpolant = Polynomial::from_coefficients(&[
+            Elem::<Gf8B>::from_raw(0x11),
+            Elem::<Gf8B>::from_raw(0x22),
+            Elem::<Gf8B>::from_raw(0x33),
+        ])
+        .expect("degree-2 interpolant, inside [k, k+t) = [2, 4)");
+        assert_eq!(
+            reconstruct(&modulus, &interpolant, 2, 2),
+            Err(ReconstructionError::Undecodable)
+        );
+    }
+}
+
+#[test]
+fn zero_locator_is_normalized_by_the_leading_coefficient() {
+    // Support containing zero with the single error at the zero point:
+    // the minimal locator is X itself, so the admissible denominator has
+    // E(0) = 0 — legal, because the normalization is by the leading
+    // coefficient, never the constant term.
+    let points = support::<Gf8B>(4, true); // {0, 1, α, α²}
+    let modulus = plan_modulus::<Gf8B>(&points);
+    let mut state = 0xC201_u64;
+    let message = vec![
+        common::noise_elem::<Gf8B>(&mut state),
+        common::nonzero_elem::<Gf8B>(&mut state),
+    ];
+    let f = Polynomial::from_coefficients(&message).expect("message");
+    let codeword: Vec<Elem<Gf8B>> = points.iter().map(|&point| f.evaluate(point)).collect();
+    let mut received = codeword.clone();
+    let error = common::nonzero_elem::<Gf8B>(&mut state);
+    received[0] = received[0].add(error); // the zero support point
+
+    let interpolant = interpolate_lagrange::<Gf8B>(&points, &received).expect("interpolant");
+    let reconstruction = reconstruct(&modulus, &interpolant, 2, 1).expect("reconstruction");
+    assert_eq!(
+        reconstruction.denominator.coefficient(0),
+        Elem::<Gf8B>::ZERO,
+        "the locator covers the zero point and keeps its zero constant term"
+    );
+    assert_eq!(
+        reconstruction.denominator.leading_coefficient(),
+        Some(Elem::<Gf8B>::ONE)
+    );
+    let recovered = reconstruction
+        .numerator
+        .divide_exact(&reconstruction.denominator)
+        .expect("exact division");
+    assert_eq!(recovered, f);
+}
+
+#[test]
+fn reconstruction_geometry_is_panicking() {
+    let points = support::<Gf8B>(4, false);
+    let modulus = plan_modulus::<Gf8B>(&points);
+    let interpolant = Polynomial::from_coefficients(&[Elem::<Gf8B>::from_raw(0x11)]).expect("r");
+
+    // Zero modulus.
+    let zero = Polynomial::<Gf8B>::zero();
+    assert_panics(|| {
+        let _ = reconstruct(&zero, &interpolant, 2, 1);
+    });
+    // Constant modulus.
+    let constant = Polynomial::from_coefficients(&[Elem::<Gf8B>::from_raw(0x11)]).expect("const");
+    assert_panics(|| {
+        let _ = reconstruct(&constant, &interpolant, 2, 1);
+    });
+    // Zero dimension.
+    assert_panics(|| {
+        let _ = reconstruct(&modulus, &interpolant, 0, 1);
+    });
+    // Dimension above the modulus degree.
+    assert_panics(|| {
+        let _ = reconstruct(&modulus, &interpolant, 5, 1);
+    });
+    // Budget above half the redundancy: 2·2 > 4 − 2 = 2.
+    assert_panics(|| {
+        let _ = reconstruct(&modulus, &interpolant, 2, 2);
+    });
+    // Interpolant degree not below the modulus degree.
+    let high = Polynomial::from_coefficients(&[
+        Elem::<Gf8B>::from_raw(0x11),
+        Elem::<Gf8B>::from_raw(0x22),
+        Elem::<Gf8B>::from_raw(0x33),
+        Elem::<Gf8B>::from_raw(0x44),
+        Elem::<Gf8B>::ONE,
+    ])
+    .expect("degree-4 interpolant");
+    assert_panics(|| {
+        let _ = reconstruct(&modulus, &high, 2, 1);
+    });
+}
+
+/// Runs `operation` and requires it to panic: mis-shaped reconstruction
+/// geometry is a precondition failure, never a typed outcome.
+fn assert_panics(operation: impl FnOnce() + std::panic::UnwindSafe) {
+    std::panic::catch_unwind(operation).expect_err("mis-shaped geometry must panic");
+}
+
+/// Arbitrary received words, almost all beyond the decoding radius: every
+/// call either returns an admissible pair satisfying `N ≡ E·R (mod M)` within
+/// the degree bounds, or reports `Undecodable` — never anything else.
+fn arbitrary_interpolants_are_admissible_or_undecodable<F: FieldBuffer>(seed: u64) {
+    let (m, k, t) = (12, 4, 2);
+    let points = support::<F>(m, false);
+    let modulus = plan_modulus::<F>(&points);
+    let (mut accepted, mut rejected) = (0, 0);
+    for case in 0..400u64 {
+        let mut state = seed + case;
+        let received: Vec<Elem<F>> = (0..m)
+            .map(|_| common::noise_elem::<F>(&mut state))
+            .collect();
+        let interpolant = interpolate_lagrange::<F>(&points, &received).expect("interpolant");
+        match reconstruct(&modulus, &interpolant, k, t) {
+            Ok(Reconstruction {
+                numerator,
+                denominator,
+            }) => {
+                let locator_degree = denominator.degree().expect("nonzero denominator");
+                assert!(locator_degree <= t);
+                if let Some(numerator_degree) = numerator.degree() {
+                    assert!(numerator_degree < k + locator_degree);
+                }
+                assert_eq!(
+                    denominator
+                        .multiply_mod(&interpolant, &modulus)
+                        .expect("relation"),
+                    numerator
+                );
+                accepted += 1;
+            }
+            Err(error) => {
+                assert_eq!(error, ReconstructionError::Undecodable);
+                rejected += 1;
+            }
+        }
+    }
+    assert!(rejected > 0, "{accepted} accepted, {rejected} rejected");
+}
+
+#[test]
+fn arbitrary_interpolants_are_admissible_or_undecodable_over_both_rows() {
+    arbitrary_interpolants_are_admissible_or_undecodable::<Gf8B>(0xD000);
+    arbitrary_interpolants_are_admissible_or_undecodable::<Mersenne31>(0xD100);
+}

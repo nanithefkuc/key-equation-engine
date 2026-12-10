@@ -7,17 +7,27 @@
 //! Scope note: the default `Adaptive` solver picks Berlekamp–Massey
 //! through the measured crossover (`cost::BM_EUCLIDEAN_CROSSOVER`, see
 //! `BENCHMARKS.md`), so every default decode in the parity band is
-//! allocation-free — asserted here. Past the threshold it dispatches to the
-//! Euclidean backend, which composes `poly-ring`'s allocating
-//! `truncated_eea` by design; that path is the latency choice, not the
-//! zero-allocation choice.
+//! allocation-free — asserted here, warm scratch included. Past the
+//! threshold it dispatches to the Euclidean backend, which composes
+//! `poly-ring`'s allocating `truncated_eea` by design; that path is the
+//! latency choice, not the zero-allocation choice. The reconstruction
+//! entry ([`key_equation_engine::reconstruct`]) likewise returns owned
+//! polynomials and composes the allocating EEA — it makes no steady-state
+//! allocation promise and is not measured here. What this file proves is
+//! exactly the Berlekamp–Massey-shaped decode: warm syndrome pass, warm
+//! pure decode, warm syndromes-only decode, warm erasure decode — zero
+//! allocations on every pass.
+
+mod common;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use fgf::kernel::FieldKernels;
-use fgf::{Gf8B, Gf16};
-use syndrome_engine::{Decoder, Euclidean, RsParams};
+use common::{Gf8B, Gf16};
+use fgf::{FieldBuffer, HasGenerator};
+use key_equation_engine::decoder::Decoder;
+use key_equation_engine::keyeq::{BerlekampMassey, Euclidean};
+use key_equation_engine::params::RsParams;
 
 struct CountingAllocator;
 
@@ -52,7 +62,7 @@ fn count_allocations<F: FnMut()>(mut operation: F) -> usize {
 }
 
 #[allow(clippy::chunks_exact_to_as_chunks)] // `as_chunks` cannot take a generic parameter's associated const
-fn warmed_word<F: FieldKernels>(n: usize, seed: u64) -> Vec<u8> {
+fn warmed_word<F: FieldBuffer + HasGenerator>(n: usize, seed: u64) -> Vec<u8> {
     let mut state = seed;
     let mut bytes = vec![0_u8; n * F::BYTES];
     for chunk in bytes.chunks_exact_mut(F::BYTES) {
@@ -68,7 +78,7 @@ fn warmed_word<F: FieldKernels>(n: usize, seed: u64) -> Vec<u8> {
 
 #[test]
 fn steady_state_syndrome_pass_allocates_nothing() {
-    let params = RsParams::<Gf8B>::new(31, 21, 1).expect("params");
+    let params = RsParams::<Gf8B>::new(31, 21, 1);
     let decoder = Decoder::new(params, Euclidean);
     let mut scratch = decoder.scratch().expect("scratch");
     let word = warmed_word::<Gf8B>(31, 0x2A00);
@@ -88,7 +98,7 @@ fn steady_state_syndrome_pass_allocates_nothing() {
     });
     assert_eq!(allocations, 0, "warm syndrome pass must not allocate");
 
-    let params = RsParams::<Gf16>::new(120, 100, 1).expect("params");
+    let params = RsParams::<Gf16>::new(120, 100, 1);
     let decoder = Decoder::new(params, Euclidean);
     let mut scratch = decoder.scratch().expect("scratch");
     let word = warmed_word::<Gf16>(120, 0x2A01);
@@ -106,17 +116,12 @@ fn steady_state_syndrome_pass_allocates_nothing() {
     assert_eq!(allocations, 0, "warm syndrome pass must not allocate");
 }
 
-mod common;
-
 #[test]
 fn steady_state_decode_allocates_nothing() {
-    use syndrome_engine::BerlekampMassey;
-
-    // The default (Adaptive → Berlekamp–Massey) decode is the hot path:
-    // warm the scratch with two decodes (see the comment at the second
-    // warm call), then the next decode over the same geometry must not
-    // allocate.
-    let params = RsParams::<Gf8B>::new(31, 21, 1).expect("params");
+    // The Berlekamp–Massey decode is the hot path: warm the scratch with
+    // two decodes (see the comment at the second warm call), then the next
+    // decode over the same geometry must not allocate.
+    let params = RsParams::<Gf8B>::new(31, 21, 1);
     let decoder = Decoder::new(params, BerlekampMassey);
     let mut scratch = decoder.scratch().expect("scratch");
     let sent = common::random_codeword(&params, 0x2B00);
@@ -162,9 +167,7 @@ fn steady_state_decode_allocates_nothing() {
 
 #[test]
 fn steady_state_erasure_decode_allocates_nothing() {
-    use syndrome_engine::BerlekampMassey;
-
-    let params = RsParams::<Gf8B>::new(31, 21, 1).expect("params");
+    let params = RsParams::<Gf8B>::new(31, 21, 1);
     let decoder = Decoder::new(params, BerlekampMassey);
     let mut scratch = decoder.scratch().expect("scratch");
     let sent = common::random_codeword(&params, 0x2C00);
@@ -194,9 +197,8 @@ fn steady_state_erasure_decode_allocates_nothing() {
 
 #[test]
 fn bisect_allocating_stage() {
-    use syndrome_engine::BerlekampMassey;
     // Which stage allocates on the second pure decode?
-    let params = RsParams::<Gf8B>::new(31, 21, 1).expect("params");
+    let params = RsParams::<Gf8B>::new(31, 21, 1);
     let decoder = Decoder::new(params, BerlekampMassey);
     let mut scratch = decoder.scratch().expect("scratch");
     let sent = common::random_codeword(&params, 0x2D00);
@@ -216,9 +218,7 @@ fn bisect_allocating_stage() {
 
 #[test]
 fn bisect_erasure_stage() {
-    use syndrome_engine::BerlekampMassey;
-
-    let params = RsParams::<Gf8B>::new(31, 21, 1).expect("params");
+    let params = RsParams::<Gf8B>::new(31, 21, 1);
     let decoder = Decoder::new(params, BerlekampMassey);
     let mut scratch = decoder.scratch().expect("scratch");
     let sent = common::random_codeword(&params, 0x2C00);

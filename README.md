@@ -3,116 +3,53 @@
 > to check for regressions, things can break. Audit the code yourself, or with
 > your own agent before using.
 
-# syndrome-engine - Bounded-Distance RS/BCH Decoding via the Key Equation
+# key-equation-engine
 
-`syndrome-engine` is the bounded-distance error-decoder node of the FEC
-stack: the classical Reed–Solomon / BCH unique-decoding pipeline — syndrome
-computation, the key-equation solve producing the error-locator `Λ(x)` and
-error-evaluator `Ω(x)` (Berlekamp–Massey and Euclidean/Sugiyama backends),
-the Chien search that discovers error *positions*, and Forney's formula for
-the magnitudes — underneath every consumer that has to correct errors at
-unknown positions.
+Bounded-distance decoding problems over finite fields: Berlekamp–Massey and Euclidean key equations, the classical RS/BCH syndrome/position/magnitude pipeline, and evaluation-domain rational reconstruction for arbitrary distinct support.
 
-> `syndrome-engine` is a decoder, not a codec and not a polynomial ring.
-> Field arithmetic and byte-buffer vector primitives come from `fgf` — never
-> re-implemented here. Polynomial evaluation, division, gcd, extended-Euclid,
-> formal derivative, and root-finding come from `poly-ring` — never
-> re-hosted here. Pure-erasure decoding, wire formats, shard ownership,
-> code-parameter selection, and soft-decision reliability processing belong
-> to consumers. This crate receives a corrupted word and returns the
-> corrections.
+This is an engine, not a code-family constructor. Code parameters, GRS multipliers, projective infinity reductions, erasure-only fast paths, message maps and shard ownership belong to consumers. Polynomial algebra comes from `poly-ring`, field arithmetic and buffer kernels from `fgf`. The crate forbids unsafe code.
 
-Everything here decodes **errors at unknown positions**. The rest of the
-stack decodes erasures; this is the missing half. Erasures still enter —
-folded into modified (Forney) syndromes — with the unified guarantee
-`2ν + ρ ≤ d - 1`. Inside the radius the unique correction is returned;
-outside it a typed `DecodeError`, never a panic and never a silent wrong
-answer where the failure is detectable: the root count must match the
-locator degree and the corrected word must re-encode to all-zero syndromes.
-
-## Usage
+## Classical pipeline
 
 ```rust
-use fgf::Gf8B;
-use syndrome_engine::{BerlekampMassey, Decoder, RsParams};
-
-let params = RsParams::<Gf8B>::new(255, 223, 1).unwrap();
+use fgf::{binary::{Polynomial, RS}, FiniteField};
+use key_equation_engine::{
+    decoder::Decoder,
+    keyeq::BerlekampMassey,
+    params::RsParams,
+};
+type F = FiniteField<2, 8, Polynomial<RS>>;
+let params = RsParams::<F>::new(15, 9, 1);
 let decoder = Decoder::new(params, BerlekampMassey);
-let mut scratch = decoder.scratch().unwrap();
-
-// A received word: 255 packed GF(256) symbols, up to t = 16 in error.
-let mut received = [0u8; 255];
-// ... channel output lands here ...
-match decoder.decode_into(&mut received, &mut scratch) {
-    Ok(outcome) => {
-        for (position, magnitude) in outcome.positions().iter().zip(outcome.magnitudes()) {
-            println!("error at {position}");
-        }
-    }
-    Err(error) => { /* TooManyErrors / Inconsistent / ... */ }
-}
+let mut scratch = decoder.scratch()?;
+let mut received = vec![0u8; 15];
+received[3] = 7;
+let outcome = decoder.decode_into(&mut received, &mut scratch)?;
+assert_eq!(outcome.positions(), &[3]);
+assert_eq!(received, vec![0u8; 15]);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-Erasures are known-bad positions; hand them in and the budget widens to
-`2·(errors) + (erasures) ≤ n - k`:
+The position convention is `X_p = generator^p`, syndromes are evaluations at `generator^(b+j)`, and packed coefficients are low-degree-first. Reported magnitudes are what the channel added; correction subtracts them. The signed formulas work in characteristic two and odd characteristic. The assembled cyclic-style pipeline requires `FieldBuffer + HasGenerator` and distinct nonzero position powers; it does not directly represent arbitrary GRS points or an error at zero.
 
-```rust
-# use fgf::Gf8B;
-# use syndrome_engine::{BerlekampMassey, Decoder, RsParams};
-# let params = RsParams::<Gf8B>::new(255, 223, 1).unwrap();
-# let decoder = Decoder::new(params, BerlekampMassey);
-# let mut scratch = decoder.scratch().unwrap();
-# let mut received = [0u8; 255];
-let erased = [7usize, 42];
-let outcome = decoder
-    .decode_with_erasures_into(&mut received, &erased, &mut scratch)
-    .unwrap();
+`decode_with_erasures_into` accepts unordered erasure positions. Under `2e+s <= n-k`, it recovers the unique transmitted codeword. Outside the bound it may fail or miscorrect. A returned correction must pass the position-root and zero-syndrome guards. Corrections are staged and validated before committing, so a returned error leaves the received word unchanged. Reports borrow the scratch; consume their position/magnitude slices before reusing it. `decode_syndromes_into` skips word evaluation when the consumer already has syndromes.
+
+## Arbitrary-evaluation reconstruction
+
+`reconstruct(M, R, k, t)` solves
+
+```text
+N = E*R (mod M), E != 0, degree(E) <= t, degree(N) < k + degree(E).
 ```
 
-The engine is generic over `fgf`'s binary fields — `Gf8B` (AES `0x11B`),
-`Gf16`, `Gf32`, `Gf64` — with the primitive element `F::GENERATOR` and the
-syndrome offset `b` frozen per decoder. (Now that `fgf`'s `Gf8B`/`Gf8D`
-field split has landed and been re-pinned here, `Gf8D` — the classical
-`0x11D` RS field — joins the matrix with a one-line test-matrix addition.)
-Both key-equation backends are available behind the `KeyEquationSolver`
-trait; they are Dornstetter-equivalent and cross-checked against each other
-(and against a textbook Peterson–Gorenstein–Zierler oracle in the test
-suite) on every fixture.
+The caller supplies a degree-m square-free support polynomial M and a degree-<m received interpolant R, with `1 <= k <= m` and `2t <= m-k`. Support validity belongs to the caller's immutable plan; the engine does not factor M. The returned owned numerator/denominator pair is normalized with monic E. A zero constant term of E is allowed, so support and errors at zero work without reciprocal-locator tricks. The engine composes the polynomial crate's stopped EEA and checks its degree bounds. If a degree-<k polynomial differs at at most t support points, the ratio recovers it. Exact division, GRS scaling and final original-word distance checks remain consumer responsibilities. The denominator is not promised to be the minimal error locator.
 
-Consumers that already hold syndromes (`reliability-engine` recomputes them
-far more often than words) skip the evaluation pass with
-`decode_syndromes_into`. A `DecodeScratch` is sized once from the geometry
-and every steady-state decode allocates nothing — proven by a counting
-global allocator in `tests/zero_alloc.rs`, not asserted in prose.
+## Failure and allocation policy
 
-## Cargo features
+Parameter, length, index and workspace-geometry misuse panic with context. Undecodable valid-shaped data and fallible reservation failures return typed errors. `RsParams::new` returns the validated parameter value directly. The warmed BM pipeline has dedicated allocation tests; Euclidean and arbitrary-evaluation reconstruction use allocating polynomial primitives and make no allocation-free promise.
 
-| Feature | Default | Effect |
-| --- | --- | --- |
-| `std` | yes | the standard library; `fgf`'s lazy backend cache |
-| `simd` | yes | `fgf`'s vector kernels (implies `std`) |
-| `parallel` | no | placeholder for block-axis parallelism |
-| `internals` | no | unstable benchmarking surface, no compatibility promise |
+## Features and dependencies
 
-`--no-default-features` builds the engine `no_std` with scalar field
-arithmetic. The runtime dependency set is exactly `{fgf, poly-ring}` — no
-`gfm` (the key equation replaces the Peterson matrix solve) and no
-`butterfly-fft` (syndrome decoding is coefficient-domain; `poly-ring` is
-built without its `fft` feature). CI asserts the tree shape.
+Default `std` and `simd` forward to the lower owners. No-default-features provides `no_std` plus allocation and scalar arithmetic. `internals` is visibility-only, not a compatibility promise. There is no placeholder parallel feature. Direct runtime dependencies are exactly `fgf =4.4.0` and `poly-ring =2.2.0`; the polynomial crate owns its legitimate transitive matrix dependency. The engine neither reimplements matrix solving nor directly depends on matrix or FFT crates.
 
-## Building
-
-```sh
-cargo build
-cargo test --all-features
-cargo clippy --all-targets --all-features -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps
-```
-
-The MSRV is **1.89** (edition 2024). Benchmarks go through `criterion`;
-backend-selection thresholds and the Berlekamp–Massey ↔ Euclidean crossover
-are measured and recorded in `BENCHMARKS.md`, never in doc comments.
-
-## License
-
-MIT.
+Edition 2024, MSRV 1.93, MIT. Coupled/interleaved, curve and error-correcting-pair engines remain outside this initial implementation.

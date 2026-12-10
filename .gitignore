@@ -1,2 +1,8 @@
 /target
+/bench-records
+__pycache__/
+api/__pycache__/
+/coverage-*/
+/lcov.info
 .plans/
+.lucid/
