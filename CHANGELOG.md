@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-10
+
 ### Added
 
 - Evaluation-domain bounded-degree rational reconstruction for arbitrary support,
@@ -12,7 +14,8 @@ All notable changes to this project are documented in this file.
 ### Changed
 
 - Renamed the package to `key-equation-engine` and migrated to the public
-  `fgf 4.3.2` and `poly-ring 2.1.2` APIs.
+  `fgf = "=4.4.0"` and `poly-ring = "=2.2.0"` APIs. Consumers with direct
+  dependencies on `fgf` or `poly-ring` must match those pins.
 - Corrected signed erasure/Forney/correction formulas for odd characteristic.
 - Stage and validate corrections before committing, preserving input on failure.
 - Geometry and coordinate misuse now panic with context; unsuccessful decoding
