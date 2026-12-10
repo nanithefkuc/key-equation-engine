@@ -1,6 +1,7 @@
 //! The key-equation result pair and the solver scratch.
 
-use poly_ring::Polynomial;
+use fgf::FieldBuffer;
+use poly_ring::poly::{EeaScratch, Polynomial, TruncatedEea};
 
 use super::berlekamp::BmScratch;
 use crate::error::ConfigError;
@@ -12,12 +13,12 @@ use crate::error::ConfigError;
 /// inverse error locators `X_i^{-1} = α^{-p_i}`. `Ω` satisfies
 /// `Λ(x)·S(x) ≡ Ω(x) (mod x^{N})` with `deg Ω < deg Λ`.
 #[derive(Debug)]
-pub struct KeyEquation<F: fgf::kernel::FieldKernels> {
+pub struct KeyEquation<F: FieldBuffer> {
     pub(crate) locator: Polynomial<F>,
     pub(crate) evaluator: Polynomial<F>,
 }
 
-impl<F: fgf::kernel::FieldKernels> KeyEquation<F> {
+impl<F: FieldBuffer> KeyEquation<F> {
     /// An empty pair with both buffers reserved for `capacity` coefficients.
     ///
     /// # Errors
@@ -59,16 +60,20 @@ impl<F: fgf::kernel::FieldKernels> KeyEquation<F> {
 /// allocating `truncated_eea` and is the cross-check rather than the hot
 /// path.
 #[derive(Debug)]
-pub struct KeyEqScratch<F: fgf::kernel::FieldKernels> {
+pub struct KeyEqScratch<F: FieldBuffer> {
     /// The `x^{N}` EEA dividend operand.
     pub(crate) x_pow: Polynomial<F>,
     /// The syndrome series as the EEA divisor operand.
     pub(crate) series: Polynomial<F>,
     /// Berlekamp–Massey registers.
     pub(crate) bm: BmScratch<F>,
+    /// Reusable Euclidean algorithm scratch.
+    pub(crate) eea: EeaScratch<F>,
+    /// Reusable Euclidean algorithm output triple.
+    pub(crate) eea_out: TruncatedEea<F>,
 }
 
-impl<F: fgf::kernel::FieldKernels> KeyEqScratch<F> {
+impl<F: FieldBuffer> KeyEqScratch<F> {
     /// Scratch with buffers reserved for sequences up to `capacity`
     /// syndromes.
     ///
@@ -81,11 +86,13 @@ impl<F: fgf::kernel::FieldKernels> KeyEqScratch<F> {
             x_pow: reserved_polynomial::<F>(capacity + 1, "key-equation x^N operand")?,
             series: reserved_polynomial::<F>(capacity, "key-equation syndrome operand")?,
             bm: BmScratch::with_capacity(capacity)?,
+            eea: EeaScratch::new(),
+            eea_out: TruncatedEea::zero(),
         })
     }
 }
 
-fn reserved_polynomial<F: fgf::kernel::FieldKernels>(
+fn reserved_polynomial<F: FieldBuffer>(
     capacity: usize,
     context: &'static str,
 ) -> Result<Polynomial<F>, ConfigError> {

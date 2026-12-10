@@ -1,46 +1,55 @@
 //! Decode-stage benchmarks: syndrome evaluation, both key-equation
-//! backends, the Chien position scan, Forney magnitudes, and the
+//! backends, the Chien position scan against the whole-field scan, and the
 //! end-to-end decode at the correction boundary. Every case warms its
 //! scratch first — the numbers describe the allocation-free steady state
-//! that `tests/zero_alloc.rs` proves. Baselines are deliberately not
-//! committed.
+//! that `tests/zero_alloc.rs` proves for the Berlekamp–Massey paths. The
+//! Euclidean backend and the reconstruction entry allocate through
+//! `poly-ring` by design and are measured as latency, not as steady state.
+//! Baselines are deliberately not committed.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use fgf::Gf16;
-use fgf::field::{Elem, Field};
-use poly_ring::{ChienScratch, MultipointScratch, Polynomial, chien_roots_into};
-use syndrome_engine::stages::{batch_invert_into, locate_into};
-use syndrome_engine::{
-    BerlekampMassey, Decoder, Euclidean, KeyEqScratch, KeyEquation, KeyEquationSolver, RsParams,
-    syndromes,
+use fgf::binary::Rijndael16;
+use fgf::extension::Extension;
+use fgf::{Elem, FieldBuffer, FieldElem as _, FiniteField, HasGenerator};
+use key_equation_engine::decoder::Decoder;
+use key_equation_engine::internals::{locate_into, position_points_into};
+use key_equation_engine::keyeq::{
+    BerlekampMassey, Euclidean, KeyEqScratch, KeyEquation, KeyEquationSolver,
 };
+use key_equation_engine::params::RsParams;
+use key_equation_engine::syndrome::syndromes;
+use poly_ring::poly::Polynomial;
+use poly_ring::roots::{ChienScratch, chien_roots_into};
 
-fn generator<F: fgf::kernel::FieldKernels>(params: &RsParams<F>) -> Polynomial<F> {
-    let alpha = <F as Field>::GENERATOR;
+/// The Rijndael quadratic tower over the AES GF(2^8) row.
+type Gf16 = FiniteField<2, 16, Extension<Rijndael16, 2>>;
+
+fn generator<F: FieldBuffer + HasGenerator>(params: &RsParams<F>) -> Polynomial<F> {
+    let alpha = Elem::<F>::GENERATOR;
     let mut polynomial = Polynomial::one().expect("one");
-    let mut root = alpha.pow(params.b() as u64);
+    let mut root = alpha.pow(params.b() as u128);
     for _ in 0..params.redundancy() {
-        polynomial = polynomial.multiply_x_plus(root).expect("generator");
+        polynomial = polynomial.multiply_x_plus(root.neg()).expect("generator");
         root = root.mul(alpha);
     }
     polynomial
 }
 
-fn received<F: fgf::kernel::FieldKernels>(
+fn received<F: FieldBuffer + HasGenerator>(
     n: usize,
     k: usize,
     b: usize,
     errors: usize,
 ) -> (RsParams<F>, Vec<u8>) {
-    let params = RsParams::<F>::new(n, k, b).expect("params");
+    let params = RsParams::<F>::new(n, k, b);
     let mut state = 0xBEEF_0000 ^ (u64::try_from(n).expect("n")) ^ (u64::try_from(k).expect("k"));
-    let message: Vec<F::Elem> = (0..k)
+    let message: Vec<Elem<F>> = (0..k)
         .map(|_| {
             state = state
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1_442_695_040_888_963_407);
             let bytes = state.to_le_bytes();
-            F::read(&bytes[..F::BYTES])
+            F::decode(&bytes[..F::BYTES])
         })
         .collect();
     let codeword = Polynomial::from_coefficients(&message)
@@ -49,7 +58,7 @@ fn received<F: fgf::kernel::FieldKernels>(
         .expect("codeword");
     let mut bytes = vec![0_u8; n * F::BYTES];
     for (degree, coefficient) in codeword.coefficients().enumerate() {
-        F::write(
+        F::encode(
             &mut bytes[degree * F::BYTES..(degree + 1) * F::BYTES],
             coefficient,
         );
@@ -61,16 +70,16 @@ fn received<F: fgf::kernel::FieldKernels>(
             .wrapping_add(1_442_695_040_888_963_407);
         position = (position + 7 + (state % 31) as usize) % n;
         let start = position * F::BYTES;
-        let current = F::read(&bytes[start..start + F::BYTES]);
-        let noise = F::read(&state.to_le_bytes()[..F::BYTES]);
-        F::write(&mut bytes[start..start + F::BYTES], current.add(noise));
+        let current = F::decode(&bytes[start..start + F::BYTES]);
+        let noise = F::decode(&state.to_le_bytes()[..F::BYTES]);
+        F::encode(&mut bytes[start..start + F::BYTES], current.add(noise));
     }
     (params, bytes)
 }
 
 fn bench_syndrome(criterion: &mut Criterion) {
     for &(n, k) in &[(255_usize, 223_usize), (1023, 900)] {
-        let params = RsParams::<Gf16>::new(n, k, 1).expect("params");
+        let params = RsParams::<Gf16>::new(n, k, 1);
         let decoder = Decoder::new(params, BerlekampMassey);
         let mut scratch = decoder.scratch().expect("scratch");
         let (_, word) = received::<Gf16>(n, k, 1, 4);
@@ -134,8 +143,8 @@ fn bench_locate(criterion: &mut Criterion) {
         .solve(&[&values], &mut out, &mut scratch)
         .expect("solve");
     let mut position_points = Vec::new();
-    syndrome_engine::stages::position_points_into(&params, &mut position_points);
-    let mut eval = MultipointScratch::<Gf16>::new();
+    position_points_into(&params, &mut position_points);
+    let mut eval = poly_ring::eval::MultipointScratch::<Gf16>::new();
     let mut values_buffer = Vec::new();
     let mut positions = Vec::new();
     locate_into(
@@ -162,24 +171,10 @@ fn bench_locate(criterion: &mut Criterion) {
     // The whole-field `poly-ring` Chien scan for reference, same locator.
     let mut chien = ChienScratch::<Gf16>::new();
     let mut roots = Vec::new();
-    chien_roots_into(out.locator(), &mut chien, &mut roots).expect("warm");
+    chien_roots_into(&mut roots, out.locator(), &mut chien).expect("warm");
     criterion.bench_function("chien_field_scan/gf16/1023x900", |bench| {
         bench.iter(|| {
-            chien_roots_into(out.locator(), &mut chien, &mut roots).expect("scan");
-        });
-    });
-}
-
-fn bench_forney(criterion: &mut Criterion) {
-    // Batch inversion of 60 denominators — the Forney kernel in isolation.
-    let mut values: Vec<fgf::gf16::Elem> = (1..=60)
-        .map(|index| fgf::gf16::Elem::from_raw(u16::try_from(index * 37 + 1).expect("nonzero")))
-        .collect();
-    let mut prefix = Vec::new();
-    batch_invert_into::<Gf16>(&mut values, &mut prefix);
-    criterion.bench_function("forney/batch_invert/60", |bench| {
-        bench.iter(|| {
-            batch_invert_into::<Gf16>(&mut values, &mut prefix);
+            chien_roots_into(&mut roots, out.locator(), &mut chien).expect("scan");
         });
     });
 }
@@ -214,7 +209,6 @@ criterion_group!(
     bench_syndrome,
     bench_keyeq,
     bench_locate,
-    bench_forney,
     bench_decode_e2e
 );
 criterion_main!(benches);

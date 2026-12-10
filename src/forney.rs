@@ -3,176 +3,182 @@
 //! With the locators `X_p = α^{p}` known from the Chien search, each
 //! magnitude is one evaluation-and-division:
 //!
-//! `e_p = X_p^{1-b} · Ω(X_p^{-1}) / Λ'(X_p^{-1})`
+//! `e_p = −X_p^{1-b} · Ω(X_p^{-1}) / Λ'(X_p^{-1})`
 //!
-//! in the characteristic-two form, computed here as
-//! `e_p = X_p · Ω(y_p) / (X_p^{b} · Λ'(y_p))` with `y_p = X_p^{-1}`, so the
+//! in the characteristic-agnostic form, computed here as
+//! `e_p = −X_p · Ω(y_p) / (X_p^{b} · Λ'(y_p))` with `y_p = X_p^{-1}`, so the
 //! exponent `b` folds into the batch-inverted denominators and no modular
-//! exponent arithmetic is left. The formal derivative is evaluated
-//! pointwise through `poly-ring`'s order-1 Hasse derivative — in
-//! characteristic two that keeps exactly the odd-degree terms, the
-//! half-work simplification, without materializing the derivative
-//! polynomial.
+//! exponent arithmetic is left. The leading minus is exact: with the
+//! evaluator `Ω ≡ Λ·S (mod x^{n-k})` and locator roots at the inverse
+//! locators, the formal-derivative identity gives
+//! `X_p^{1-b}·Ω(y_p)/Λ'(y_p) = −e_p` in every characteristic; in
+//! characteristic two the negation is the identity and the binary
+//! convention is unchanged. The formal derivative is evaluated pointwise
+//! through `poly-ring`'s order-1 Hasse derivative — its binomial factors
+//! are taken in the field's characteristic, so order one is the formal
+//! derivative everywhere.
 //!
-//! Denominators are inverted together by Montgomery's batch trick: one
-//! field inversion plus `3(ν-1)` multiplications. There is no upstream
-//! batch-inversion helper to compose (neither `fgf` nor `poly-ring` ships
-//! one), and the loop is scalar sequence logic over `fgf::field::Elem` —
-//! the same sanction Berlekamp–Massey has. `inv(0) == 0` is inherited from
-//! `fgf`; a zero denominator is an explicit `is_zero()` rejection before
-//! the inversion (S7), never a value inferred from a division.
+//! Denominators are inverted together by `fgf::ops`' public Montgomery
+//! batch helper: one field inversion plus `3(ν-1)` multiplications.
+//! Composing it is the settled replacement for this crate's former private
+//! batch loop; the helper is zero-tolerant lane by lane, and the engine
+//! still rejects a zero denominator explicitly before the call — a
+//! repeated locator root, outside the decoding sphere (S7) — never a value
+//! inferred from a division.
 
 use alloc::vec::Vec;
 
-use fgf::field::{Elem, Field};
-use fgf::kernel::FieldKernels;
-use poly_ring::Polynomial;
+use fgf::ops::batch_invert_assign_scratch;
+use fgf::{Elem, FieldBuffer, FieldElem as _, HasGenerator};
+use poly_ring::eval::{MultipointScratch, evaluate_multipoint_into};
+use poly_ring::poly::Polynomial;
 
 use crate::error::DecodeError;
-use crate::params::RsParams;
 
 /// Compute the error magnitudes for the located positions against the total
 /// locator `Λ·Γ` and total evaluator `Ω = Λ·Γ·S mod x^{n-k}`.
 ///
-/// `numerators`, `denominators`, and `prefix` are scratch; `out` receives
-/// one magnitude per position, in the given position order.
+/// `numerators`, `denominators`, and `batch` are scratch; `out` receives
+/// one magnitude per position, in the given position order. Each magnitude
+/// is the value the channel added at its position; the correction writes
+/// `received − magnitude` back.
 ///
 /// # Errors
 ///
 /// Returns [`DecodeError::Inconsistent`] when any denominator
 /// `X_p^{b}·Λ'(X_p^{-1})` is zero — a repeated locator root, which places
 /// the word outside the decoding sphere.
-pub(crate) fn magnitudes_into<F: FieldKernels>(
-    params: &RsParams<F>,
+/// Precomputed position-point tables borrowed from `DecodeScratch`.
+pub(crate) struct ForneyTables<'a, F: FieldBuffer> {
+    pub(crate) locators: &'a [Elem<F>],
+    pub(crate) position_points: &'a [Elem<F>],
+    pub(crate) offset_locators: &'a [Elem<F>],
+}
+
+pub(crate) fn magnitudes_into<F: FieldBuffer + HasGenerator>(
+    tables: &ForneyTables<'_, F>,
     total_locator: &Polynomial<F>,
     total_evaluator: &Polynomial<F>,
     positions: &[usize],
+    eval_scratch: &mut MultipointScratch<F>,
     scratch: &mut ForneyScratch<F>,
-    out: &mut Vec<F::Elem>,
+    out: &mut Vec<Elem<F>>,
 ) -> Result<(), DecodeError> {
     out.clear();
-    scratch.numerators.clear();
-    scratch.denominators.clear();
-    scratch.prefix.clear();
-
-    let alpha = <F as Field>::GENERATOR;
+    if positions.is_empty() {
+        return Ok(());
+    }
+    scratch.points.clear();
     for &position in positions {
-        let locator_value = alpha.pow(position as u64);
-        let inverse = locator_value.inv();
-        scratch.numerators.push(total_evaluator.evaluate(inverse));
-        // Denominator folded with X^{b}: e_p = X_p·Ω(y)·(X_p^b·Λ'(y))^{-1};
-        // pow(0) is one, so b = 0 needs no special case.
-        let derivative = total_locator.evaluate_hasse(inverse, 1);
-        let scaled = derivative.mul(locator_value.pow(params.b() as u64));
-        scratch.denominators.push(scaled);
+        scratch.points.push(tables.position_points[position]);
     }
-    if scratch.denominators.iter().any(|value| value.is_zero()) {
-        return Err(DecodeError::Inconsistent);
+    evaluate_multipoint_into(
+        &mut scratch.numerators,
+        total_evaluator,
+        &scratch.points,
+        eval_scratch,
+    )?;
+
+    scratch.derivative_coeffs.clear();
+    let coeff_count = total_locator.coefficient_count();
+    let is_char_two = Elem::<F>::ONE.add(Elem::<F>::ONE).is_zero();
+    if is_char_two {
+        // In characteristic 2, Λ'(y) = Σ c_{2j+1} · (y²)^j, halving the
+        // degree evaluated across all located positions.
+        let mut deg = 1;
+        while deg < coeff_count {
+            scratch
+                .derivative_coeffs
+                .push(total_locator.coefficient(deg));
+            deg += 2;
+        }
+        scratch
+            .derivative_poly
+            .assign_coefficients(&scratch.derivative_coeffs)?;
+        scratch.batch.clear();
+        for &point in &scratch.points {
+            scratch.batch.push(point.mul(point));
+        }
+        evaluate_multipoint_into(
+            &mut scratch.denominators,
+            &scratch.derivative_poly,
+            &scratch.batch,
+            eval_scratch,
+        )?;
+    } else {
+        let mut mult = Elem::<F>::ZERO;
+        for deg in 1..coeff_count {
+            mult = mult.add(Elem::<F>::ONE);
+            let coeff = if mult.is_zero() {
+                Elem::<F>::ZERO
+            } else {
+                total_locator.coefficient(deg).mul(mult)
+            };
+            scratch.derivative_coeffs.push(coeff);
+        }
+        scratch
+            .derivative_poly
+            .assign_coefficients(&scratch.derivative_coeffs)?;
+        evaluate_multipoint_into(
+            &mut scratch.denominators,
+            &scratch.derivative_poly,
+            &scratch.points,
+            eval_scratch,
+        )?;
     }
-    batch_invert_into::<F>(&mut scratch.denominators, &mut scratch.prefix);
+
+    // Denominator folded with X^{b}: e_p = −X_p·Ω(y)·(X_p^b·Λ'(y))^{-1};
+    // `offset_locators[position]` holds `X_p^b` precomputed once per scratch.
     for (index, &position) in positions.iter().enumerate() {
-        let locator_value = alpha.pow(position as u64);
+        let scaled = scratch.denominators[index].mul(tables.offset_locators[position]);
+        if scaled.is_zero() {
+            return Err(DecodeError::Inconsistent);
+        }
+        scratch.denominators[index] = scaled;
+    }
+    scratch
+        .batch
+        .resize(scratch.denominators.len(), Elem::<F>::ZERO);
+    batch_invert_assign_scratch(&mut scratch.denominators, &mut scratch.batch);
+    for (index, &position) in positions.iter().enumerate() {
         out.push(
             scratch.numerators[index]
-                .mul(locator_value)
-                .mul(scratch.denominators[index]),
+                .mul(tables.locators[position])
+                .mul(scratch.denominators[index])
+                .neg(),
         );
     }
     Ok(())
 }
 
 /// Scratch for the Forney stage: the numerators, the batch-inversion
-/// denominators, and the prefix-product buffer.
+/// denominators, the batch-inversion workspace, and derivative evaluation
+/// buffers.
 #[derive(Debug)]
-pub(crate) struct ForneyScratch<F: FieldKernels> {
-    numerators: Vec<F::Elem>,
-    denominators: Vec<F::Elem>,
-    prefix: Vec<F::Elem>,
+pub(crate) struct ForneyScratch<F: FieldBuffer> {
+    points: Vec<Elem<F>>,
+    derivative_coeffs: Vec<Elem<F>>,
+    derivative_poly: Polynomial<F>,
+    numerators: Vec<Elem<F>>,
+    denominators: Vec<Elem<F>>,
+    batch: Vec<Elem<F>>,
 }
 
-impl<F: FieldKernels> ForneyScratch<F> {
+impl<F: FieldBuffer> ForneyScratch<F> {
     pub(crate) fn with_capacity(capacity: usize) -> Result<Self, crate::error::ConfigError> {
         Ok(Self {
+            points: crate::decoder::reserved_elements::<F>(capacity, "forney points")?,
+            derivative_coeffs: crate::decoder::reserved_elements::<F>(
+                capacity,
+                "forney derivative coefficients",
+            )?,
+            derivative_poly: crate::decoder::reserved_polynomial::<F>(
+                capacity,
+                "forney derivative polynomial",
+            )?,
             numerators: crate::decoder::reserved_elements::<F>(capacity, "forney numerators")?,
             denominators: crate::decoder::reserved_elements::<F>(capacity, "forney denominators")?,
-            prefix: crate::decoder::reserved_elements::<F>(capacity, "forney prefix")?,
+            batch: crate::decoder::reserved_elements::<F>(capacity, "forney batch workspace")?,
         })
-    }
-}
-
-/// Montgomery batch inversion, in place: `values[i] ← values[i]^{-1}` with
-/// one inversion and `3(len-1)` multiplications.
-///
-/// `prefix` is scratch holding the originals while `values` walks the
-/// prefix products. Every element must be nonzero; callers zero-test
-/// explicitly before inverting (S7) — the inherited `inv(0) == 0` would
-/// otherwise poison the whole batch.
-pub fn batch_invert_into<F: FieldKernels>(values: &mut [F::Elem], prefix: &mut Vec<F::Elem>) {
-    prefix.clear();
-    let mut running = F::Elem::ONE;
-    for value in values.iter_mut() {
-        prefix.push(*value);
-        running = running.mul(*value);
-        *value = running;
-    }
-    // values[i] holds the inclusive prefix product P_i; prefix[i] the
-    // original v_i. Walking backwards: v_i^{-1} = P_{i-1}·inv(P_i) and
-    // inv(P_{i-1}) = inv(P_i)·v_i.
-    let mut inverse = running.inv();
-    for index in (0..values.len()).rev() {
-        let original = prefix[index];
-        let previous = if index == 0 {
-            F::Elem::ONE
-        } else {
-            values[index - 1]
-        };
-        values[index] = inverse.mul(previous);
-        inverse = inverse.mul(original);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use fgf::Gf8B;
-
-    fn noise_values(count: usize, seed: u64) -> Vec<fgf::gf8b::Elem> {
-        let mut state = seed;
-        (0..count)
-            .map(|_| {
-                loop {
-                    state = state
-                        .wrapping_mul(6_364_136_223_846_793_005)
-                        .wrapping_add(1_442_695_040_888_963_407);
-                    let value =
-                        fgf::gf8b::Elem::from_raw(u8::try_from(state % 256).expect("reduced byte"));
-                    if !value.is_zero() {
-                        return value;
-                    }
-                }
-            })
-            .collect()
-    }
-
-    #[test]
-    fn batch_invert_agrees_with_elementwise() {
-        for count in [1_usize, 2, 3, 8, 17, 32] {
-            let values = noise_values(count, 0x0BAD_C0DE + count as u64);
-            let mut inverted = values.clone();
-            let mut prefix = Vec::new();
-            batch_invert_into::<Gf8B>(&mut inverted, &mut prefix);
-            for (original, inverted) in values.iter().zip(&inverted) {
-                assert_eq!(*inverted, original.inv());
-            }
-        }
-    }
-
-    #[test]
-    fn batch_invert_of_one_is_the_inverse() {
-        let mut values = noise_values(1, 0x5EED);
-        let original = values[0];
-        let mut prefix = Vec::new();
-        batch_invert_into::<Gf8B>(&mut values, &mut prefix);
-        assert_eq!(values[0], original.inv());
     }
 }

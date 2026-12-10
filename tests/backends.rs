@@ -6,8 +6,10 @@
 //! asserts the selection actually degraded to at most the requested tier
 //! (exactly, for tiers every field implements).
 
-use fgf::kernel::{Backend, backend_for};
-use fgf::{Gf8B, Gf16};
+mod common;
+
+use common::{Gf8B, Gf16};
+use fgf::{Backend, backend_for};
 
 #[test]
 fn forced_backend_is_selected() {

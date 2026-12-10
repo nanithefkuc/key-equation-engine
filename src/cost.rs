@@ -7,19 +7,14 @@
 //! crossover changed without a re-measurement is a regression with a green
 //! test suite).
 
-use fgf::kernel::FieldKernels;
+use fgf::{Elem, FieldBuffer};
 
 use crate::error::DecodeError;
 use crate::keyeq::{BerlekampMassey, Euclidean, KeyEqScratch, KeyEquation, KeyEquationSolver};
 
-/// Syndrome-sequence length through which Berlekamp–Massey's scalar
-/// recurrence beats the Euclidean backend's `poly-ring` truncated EEA.
-/// Measured on the record in `BENCHMARKS.md`: Berlekamp–Massey leads
-/// through `N ≈ 48` syndromes (1.9× at `N = 10`, parity at `N = 48`) and
-/// the packed-kernel EEA wins beyond (2.2× at `N = 123`, 10× at
-/// `N = 1095`); the threshold sits at the parity band, erring toward the
-/// allocation-free backend. It exists so the choice stays a measured,
-/// reversible decision rather than a hardcoded backend.
+/// Legacy syndrome-count crossover retained during the API migration.
+/// See `BENCHMARKS.md` for its original measurement record; this migration
+/// introduces no new performance claim for either field family.
 pub const BM_EUCLIDEAN_CROSSOVER: usize = 48;
 
 /// Key-equation backend choice for one solve.
@@ -56,16 +51,18 @@ pub fn select_solver(key: SolverCostKey) -> SolverBackend {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Adaptive;
 
-impl<F: FieldKernels> KeyEquationSolver<F> for Adaptive {
+impl crate::keyeq::sealed::Sealed for Adaptive {}
+
+impl<F: FieldBuffer> KeyEquationSolver<F> for Adaptive {
     fn solve(
         &self,
-        sequences: &[&[F::Elem]],
+        sequences: &[&[Elem<F>]],
         out: &mut KeyEquation<F>,
         scratch: &mut KeyEqScratch<F>,
     ) -> Result<(), DecodeError> {
         let count = sequences
             .first()
-            .map_or(0, |sequence: &&[F::Elem]| sequence.len());
+            .map_or(0, |sequence: &&[Elem<F>]| sequence.len());
         match select_solver(SolverCostKey {
             syndromes: count,
             field_order: F::ORDER,
@@ -79,6 +76,10 @@ impl<F: FieldKernels> KeyEquationSolver<F> for Adaptive {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fgf::{FiniteField, binary::AES, binary::Polynomial};
+
+    /// The AES `0x11B` GF(2^8) row, the test suite's small binary field.
+    type Gf8B = FiniteField<2, 8, Polynomial<AES>>;
 
     #[test]
     fn selector_picks_bm_on_the_measured_range() {
@@ -102,31 +103,27 @@ mod tests {
 
     #[test]
     fn adaptive_dispatches_by_sequence_length() {
-        use crate::keyeq::{KeyEqScratch, KeyEquation, KeyEquationSolver};
-        use fgf::Gf8B;
-
-        // A degree-2 LFSR sequence: 1, 0, 1, 0, ... has locator 1 + x^2
-        // over GF(2^8) only if the field contains the roots; instead use a
-        // synthetic sequence and check totality + identity under Adaptive.
+        // A synthetic sequence over GF(2^8): check totality + the key
+        // equation identity under Adaptive.
         let sequence = [
-            fgf::gf8b::Elem::from_raw(1),
-            fgf::gf8b::Elem::from_raw(2),
-            fgf::gf8b::Elem::from_raw(4),
-            fgf::gf8b::Elem::from_raw(8),
-            fgf::gf8b::Elem::from_raw(16),
-            fgf::gf8b::Elem::from_raw(32),
+            Elem::<Gf8B>::from_raw(1),
+            Elem::<Gf8B>::from_raw(2),
+            Elem::<Gf8B>::from_raw(4),
+            Elem::<Gf8B>::from_raw(8),
+            Elem::<Gf8B>::from_raw(16),
+            Elem::<Gf8B>::from_raw(32),
         ];
         let mut out = KeyEquation::<Gf8B>::with_capacity(8).expect("out");
         let mut scratch = KeyEqScratch::with_capacity(sequence.len()).expect("scratch");
         Adaptive
             .solve(&[&sequence], &mut out, &mut scratch)
             .expect("adaptive solve");
-        let series = poly_ring::Polynomial::from_coefficients(&sequence).expect("series");
+        let series = poly_ring::poly::Polynomial::from_coefficients(&sequence).expect("series");
         let product = out
             .locator()
             .multiply_truncated(&series, sequence.len())
             .expect("product");
         assert_eq!(&product, out.evaluator());
-        assert_eq!(out.locator().coefficient(0), fgf::gf8b::Elem::from_raw(1));
+        assert_eq!(out.locator().coefficient(0), Elem::<Gf8B>::from_raw(1));
     }
 }

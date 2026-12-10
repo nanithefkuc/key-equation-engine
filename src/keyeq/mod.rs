@@ -16,26 +16,31 @@ mod berlekamp;
 mod equation;
 mod euclidean;
 
+pub use crate::cost::Adaptive;
 pub use berlekamp::BerlekampMassey;
 pub use equation::{KeyEqScratch, KeyEquation};
 pub use euclidean::Euclidean;
 
-use fgf::kernel::FieldKernels;
+use fgf::{Elem, FieldBuffer};
 
 use crate::error::DecodeError;
 
+pub(crate) mod sealed {
+    pub trait Sealed {}
+}
+
 /// Solve the key equation for the error-locator `Λ` and error-evaluator `Ω`.
 ///
-/// Backends: [`Euclidean`] (truncated EEA over the polynomial ring) and
-/// [`crate::BerlekampMassey`] (LFSR synthesis over the scalar sequence).
-/// They are Dornstetter-equivalent; both are cross-checked on every fixture.
+/// Backends: [`Euclidean`] (truncated EEA over the polynomial ring),
+/// [`BerlekampMassey`] (LFSR synthesis over the scalar sequence), and
+/// [`Adaptive`] (default cost-selected solver). This trait is sealed.
 ///
 /// # Errors
 ///
 /// Returns [`DecodeError::TooManyErrors`] when the synthesized locator
 /// degree exceeds `N/2`, and [`DecodeError::Inconsistent`] when the pair
 /// admits no normalized solution with `deg Ω < deg Λ`.
-pub trait KeyEquationSolver<F: FieldKernels> {
+pub trait KeyEquationSolver<F: FieldBuffer>: sealed::Sealed {
     /// Solve for `(Λ, Ω)` given the syndrome sequences.
     ///
     /// `sequences[0]` holds `S_0..S_{N-1}` (after any Forney-syndrome
@@ -44,12 +49,11 @@ pub trait KeyEquationSolver<F: FieldKernels> {
     ///
     /// # Errors
     ///
-    /// Returns [`DecodeError::SyndromeGeometry`] for anything but a single
-    /// sequence (until the multi-sequence backend ships), plus the errors
-    /// named on the trait.
+    /// Panics unless exactly one sequence is supplied. Data-dependent
+    /// failures are the errors named on the trait.
     fn solve(
         &self,
-        sequences: &[&[F::Elem]],
+        sequences: &[&[Elem<F>]],
         out: &mut KeyEquation<F>,
         scratch: &mut KeyEqScratch<F>,
     ) -> Result<(), DecodeError>;

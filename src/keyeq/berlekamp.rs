@@ -4,22 +4,24 @@
 //! `poly-ring` (settled decision #2): its input is a *sequence* — a
 //! decoder concept — not a polynomial. The algorithm runs `N` iterations,
 //! each computing a discrepancy `δ = S_r + Σ_{i≥1} Λ_i S_{r-i}` with an
-//! explicit `is_zero()` test (S7), and on a nonzero discrepancy updates
-//! the connection polynomial by a scalar-times-shifted copy of the
-//! previous one, extending the register length only when forced. The
-//! final connection polynomial *is* the error locator, normalized to
-//! `Λ(0) = 1` by construction; the evaluator is the truncated product
-//! `Λ·S mod x^{N}`, the same normalization the Euclidean backend produces,
-//! so the two agree exactly on every decodable input (Dornstetter 1987;
-//! invariant S3).
+//! explicit `is_zero()` test (S7), and on a nonzero discrepancy updates the
+//! connection polynomial by a scaled-shifted copy of the previous one,
+//! extending the register length only when forced. Massey's update
+//! *subtracts*: `Λ ← Λ − (δ/b)·x^shift·B`. In characteristic two the
+//! negation is the identity and the update is the additive form the binary
+//! fixtures pin; in every characteristic the synthesized locator is
+//! `Π(1 − X_i x)`, normalized to `Λ(0) = 1` by construction, whose roots
+//! are the inverse error locators the Chien scan visits. The evaluator is
+//! the truncated product `Λ·S mod x^{N}`, the same normalization the
+//! Euclidean backend produces, so the two agree exactly on every decodable
+//! input (Dornstetter 1987; invariant S3).
 //!
 //! O(N²) field operations with a tiny constant, entirely over caller-owned
 //! scratch: the steady-state solve allocates nothing.
 
 use alloc::vec::Vec;
 
-use fgf::field::Elem;
-use fgf::kernel::FieldKernels;
+use fgf::{Elem, FieldBuffer, FieldElem as _, ops};
 
 use crate::error::DecodeError;
 use crate::keyeq::euclidean::validate;
@@ -27,23 +29,20 @@ use crate::keyeq::{KeyEqScratch, KeyEquation, KeyEquationSolver};
 
 /// The Berlekamp–Massey key-equation backend: LFSR synthesis over the
 /// syndrome sequence, allocation-free in its steady state. This is the hot
-/// path; [`crate::Euclidean`] is its Dornstetter cross-check.
+/// path; [`crate::keyeq::Euclidean`] is its Dornstetter cross-check.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BerlekampMassey;
 
-impl<F: FieldKernels> KeyEquationSolver<F> for BerlekampMassey {
+impl crate::keyeq::sealed::Sealed for BerlekampMassey {}
+
+impl<F: FieldBuffer> KeyEquationSolver<F> for BerlekampMassey {
     fn solve(
         &self,
-        sequences: &[&[F::Elem]],
+        sequences: &[&[Elem<F>]],
         out: &mut KeyEquation<F>,
         scratch: &mut KeyEqScratch<F>,
     ) -> Result<(), DecodeError> {
-        if sequences.len() != 1 {
-            return Err(DecodeError::SyndromeGeometry {
-                got: sequences.len(),
-                expected: 1,
-            });
-        }
+        assert_eq!(sequences.len(), 1, "BerlekampMassey::solve: sequence count");
         let sequence = sequences[0];
         let count = sequence.len();
 
@@ -53,84 +52,99 @@ impl<F: FieldKernels> KeyEquationSolver<F> for BerlekampMassey {
         // snapshot `previous` from before the last register-length change,
         // and the syndrome series operand.
         let capacity = scratch.bm.capacity;
-        scratch.bm.reset();
+        assert!(
+            count <= capacity,
+            "BerlekampMassey::solve: scratch capacity {capacity} below sequence length {count}"
+        );
+        scratch.bm.reset(count);
         let BmScratch {
             connection,
             previous,
             swap,
             ..
         } = &mut scratch.bm;
+        let width = F::BYTES;
 
         let mut connection_len = 1_usize;
         let mut previous_len = 1_usize;
         let mut length = 0_usize; // LFSR register length L
         let mut shift = 1_usize; // steps since `previous` was captured
-        let mut last_discrepancy = F::Elem::ONE;
+        let mut last_discrepancy_inv = Elem::<F>::ONE;
 
         for (r, symptom) in sequence.iter().enumerate() {
             // Discrepancy: δ = S_r + Σ_{i=1..min(L, r)} Λ_i·S_{r-i}.
             let mut discrepancy = *symptom;
             let terms = length.min(r);
             for i in 1..=terms {
-                discrepancy = discrepancy.add(connection[i].mul(sequence[r - i]));
+                let coeff = F::decode(&connection[i * width..(i + 1) * width]);
+                discrepancy = discrepancy.add(coeff.mul(sequence[r - i]));
             }
             if discrepancy.is_zero() {
                 shift += 1;
                 continue;
             }
-            // Massey's update, in three ordered steps:
-            //   T = C;   C = C + (d/b)·x^shift·B;   B = T, b = d, L grows.
-            // The current update always uses the *previous* snapshot B and
-            // the *previous* discrepancy b; the snapshot for future
-            // updates is the connection polynomial from before this
-            // update, captured in the swap register.
-            let factor = discrepancy.mul(last_discrepancy.inv());
+            let factor = discrepancy.mul(last_discrepancy_inv).neg();
             let length_change = 2 * length <= r;
             let mut swap_len = 0_usize;
             if length_change {
-                swap[..connection_len].copy_from_slice(&connection[..connection_len]);
+                let bytes = connection_len * width;
+                swap[..bytes].copy_from_slice(&connection[..bytes]);
                 swap_len = connection_len;
             }
-            // Λ ← Λ + factor·x^shift·B: zero the widened gap, fold the
-            // update in, then trim trailing zeros back.
+            // Λ ← Λ − factor·x^shift·B with the factor already negated:
+            // zero the widened gap, fold the update in, then trim trailing zeros.
             let target = (shift + previous_len).min(capacity);
             if target > connection_len {
-                for coefficient in &mut connection[connection_len..target] {
-                    *coefficient = F::Elem::ZERO;
-                }
+                connection[connection_len * width..target * width].fill(0);
                 connection_len = target;
             }
-            for i in 0..previous_len {
-                let update = factor.mul(previous[i]);
-                let coefficient = &mut connection[i + shift];
-                *coefficient = coefficient.add(update);
+            let dst_start = shift * width;
+            let update_len = previous_len.min(capacity - shift);
+            let update_bytes = update_len * width;
+            if update_bytes < 32 {
+                for j in 0..update_len {
+                    let src_off = j * width;
+                    let dst_off = dst_start + src_off;
+                    let prev_val = F::decode(&previous[src_off..src_off + width]);
+                    if !prev_val.is_zero() {
+                        let cur = F::decode(&connection[dst_off..dst_off + width]);
+                        F::encode(
+                            &mut connection[dst_off..dst_off + width],
+                            cur.add(factor.mul(prev_val)),
+                        );
+                    }
+                }
+            } else {
+                ops::mul_add::<F>(
+                    &mut connection[dst_start..dst_start + update_bytes],
+                    factor,
+                    &previous[..update_bytes],
+                );
             }
-            while connection_len > 1 && connection[connection_len - 1].is_zero() {
+            while connection_len > 1
+                && F::decode(&connection[(connection_len - 1) * width..connection_len * width])
+                    .is_zero()
+            {
                 connection_len -= 1;
             }
             if length_change {
-                previous[..swap_len].copy_from_slice(&swap[..swap_len]);
+                let bytes = swap_len * width;
+                previous[..bytes].copy_from_slice(&swap[..bytes]);
                 previous_len = swap_len;
-                last_discrepancy = discrepancy;
+                last_discrepancy_inv = discrepancy.inv();
                 length = r + 1 - length;
                 shift = 1;
             } else {
                 shift += 1;
             }
-            // The discrepancy loop reads coefficients up to the register
-            // length L, and `deg Λ ≤ L` holds once L is updated — but a
-            // cancellation can trim the stored length below L, leaving
-            // stale coefficients in the gap. Zero them: past the degree
-            // they are zero by definition.
             if connection_len <= length {
-                for coefficient in &mut connection[connection_len..=length] {
-                    *coefficient = F::Elem::ZERO;
-                }
+                connection[connection_len * width..(length + 1) * width].fill(0);
             }
         }
 
-        out.locator
-            .assign_coefficients(&connection[..connection_len])?;
+        let locator_bytes = connection_len * width;
+        ops::canonicalize_assign::<F>(&mut connection[..locator_bytes]);
+        out.locator.assign_packed(&connection[..locator_bytes])?;
         scratch.series.assign_coefficients(sequence)?;
         out.locator
             .multiply_truncated_into(&scratch.series, count, &mut out.evaluator)?;
@@ -138,51 +152,60 @@ impl<F: FieldKernels> KeyEquationSolver<F> for BerlekampMassey {
     }
 }
 
-/// Caller-owned Berlekamp–Massey registers, pre-reserved once and reused
-/// by explicit lengths.
+/// Caller-owned Berlekamp–Massey registers in packed `fgf` byte lanes,
+/// pre-reserved once and reused by explicit lengths.
 #[derive(Debug)]
-pub struct BmScratch<F: FieldKernels> {
-    connection: Vec<F::Elem>,
-    previous: Vec<F::Elem>,
-    swap: Vec<F::Elem>,
+pub struct BmScratch<F: FieldBuffer> {
+    connection: Vec<u8>,
+    previous: Vec<u8>,
+    swap: Vec<u8>,
     capacity: usize,
+    field: core::marker::PhantomData<F>,
 }
 
-impl<F: FieldKernels> BmScratch<F> {
+impl<F: FieldBuffer> BmScratch<F> {
     /// Registers reserved for sequences up to `capacity` syndromes.
     ///
     /// # Errors
     ///
-    /// Returns [`crate::ConfigError::AllocationFailed`] when a register
+    /// Returns [`crate::error::ConfigError::AllocationFailed`] when a register
     /// cannot be reserved.
     pub(crate) fn with_capacity(capacity: usize) -> Result<Self, crate::error::ConfigError> {
-        let reserve = |context: &'static str| -> Result<Vec<F::Elem>, crate::error::ConfigError> {
+        let slots = capacity + 1;
+        let bytes =
+            slots
+                .checked_mul(F::BYTES)
+                .ok_or(crate::error::ConfigError::AllocationFailed {
+                    context: "berlekamp-massey register geometry",
+                    elements: slots,
+                    element_size: F::BYTES,
+                })?;
+        let reserve = |context: &'static str| -> Result<Vec<u8>, crate::error::ConfigError> {
             let mut values = Vec::new();
-            values.try_reserve_exact(capacity + 1).map_err(|_| {
+            values.try_reserve_exact(bytes).map_err(|_| {
                 crate::error::ConfigError::AllocationFailed {
                     context,
-                    elements: capacity + 1,
+                    elements: slots,
                     element_size: F::BYTES,
                 }
             })?;
-            values.resize(capacity + 1, F::Elem::ZERO);
+            values.resize(bytes, 0);
             Ok(values)
         };
         Ok(Self {
             connection: reserve("berlekamp-massey connection register")?,
             previous: reserve("berlekamp-massey snapshot register")?,
             swap: reserve("berlekamp-massey swap register")?,
-            capacity: capacity + 1,
+            capacity: slots,
+            field: core::marker::PhantomData,
         })
     }
 
-    fn reset(&mut self) {
-        for register in [&mut self.connection, &mut self.previous, &mut self.swap] {
-            for value in register.iter_mut() {
-                *value = F::Elem::ZERO;
-            }
-        }
-        self.connection[0] = F::Elem::ONE;
-        self.previous[0] = F::Elem::ONE;
+    fn reset(&mut self, count: usize) {
+        let active_bytes = (count + 1).min(self.capacity) * F::BYTES;
+        self.connection[..active_bytes].fill(0);
+        self.previous[..active_bytes].fill(0);
+        F::encode(&mut self.connection[..F::BYTES], Elem::<F>::ONE);
+        F::encode(&mut self.previous[..F::BYTES], Elem::<F>::ONE);
     }
 }

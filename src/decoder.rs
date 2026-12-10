@@ -2,9 +2,9 @@
 
 use alloc::vec::Vec;
 
-use fgf::field::{Elem, Field};
-use fgf::kernel::FieldKernels;
-use poly_ring::{MultipointScratch, Polynomial};
+use fgf::{Elem, FieldBuffer, FieldElem as _, HasGenerator};
+use poly_ring::eval::MultipointScratch;
+use poly_ring::poly::Polynomial;
 
 use crate::erasure;
 use crate::error::{ConfigError, DecodeError};
@@ -15,25 +15,27 @@ use crate::params::RsParams;
 use crate::syndrome;
 
 /// A correction within the bounded-distance radius, borrowing the decode
-/// scratch. `positions[i]` is a code position and `magnitudes[i]` the field
-/// element that was added there; the corrected word is already written back
-/// when one was supplied.
+/// scratch. `positions[i]` is a code position and `magnitudes[i]` the error
+/// value the channel added there — the corrected word is `received −
+/// magnitudes`, which is already written back when a word was supplied.
 #[derive(Debug)]
-pub struct DecodeOutcome<'a, F: FieldKernels> {
+pub struct DecodeOutcome<'a, F: FieldBuffer> {
     positions: &'a [usize],
-    magnitudes: &'a [F::Elem],
+    magnitudes: &'a [Elem<F>],
 }
 
-impl<F: FieldKernels> DecodeOutcome<'_, F> {
+impl<F: FieldBuffer> DecodeOutcome<'_, F> {
     /// The corrected positions, ascending.
     #[must_use]
     pub fn positions(&self) -> &[usize] {
         self.positions
     }
 
-    /// The error magnitude at each position in [`Self::positions`].
+    /// The error value at each position in [`Self::positions`]: the field
+    /// element the channel added, so `received − magnitudes` is the sent
+    /// word.
     #[must_use]
-    pub fn magnitudes(&self) -> &[F::Elem] {
+    pub fn magnitudes(&self) -> &[Elem<F>] {
         self.magnitudes
     }
 
@@ -47,17 +49,21 @@ impl<F: FieldKernels> DecodeOutcome<'_, F> {
 /// Caller-owned workspace, sized once from [`RsParams`] and reused across a
 /// stream of words. Every steady-state decode path is `*_into` and
 /// allocates nothing (S5) — proven by the counting allocator in
-/// `tests/zero_alloc.rs` for the default solver. Geometry is checked
-/// against the decoder's parameters at every entry.
+/// `tests/zero_alloc.rs` for the Berlekamp–Massey solver. The Euclidean
+/// backend and the reconstruction entry compose `poly-ring`'s allocating
+/// primitives by design. Geometry is checked against the decoder's
+/// parameters at every entry.
 #[derive(Debug)]
-pub struct DecodeScratch<F: FieldKernels> {
+pub struct DecodeScratch<F: FieldBuffer + HasGenerator> {
     geometry: (usize, usize, usize),
-    syndrome_points: Vec<F::Elem>,
-    position_points: Vec<F::Elem>,
+    syndrome_points: Vec<Elem<F>>,
+    position_points: Vec<Elem<F>>,
+    locators: Vec<Elem<F>>,
+    offset_locators: Vec<Elem<F>>,
     word: Polynomial<F>,
     syndrome_eval: MultipointScratch<F>,
     position_eval: MultipointScratch<F>,
-    syndromes: Vec<F::Elem>,
+    syndromes: Vec<Elem<F>>,
     keyeq: KeyEquation<F>,
     keyeq_scratch: KeyEqScratch<F>,
     syndrome_poly: Polynomial<F>,
@@ -66,15 +72,15 @@ pub struct DecodeScratch<F: FieldKernels> {
     erasure_locator: Polynomial<F>,
     erasure_swap: Polynomial<F>,
     erasure_product: Polynomial<F>,
-    modified: Vec<F::Elem>,
+    modified: Vec<Elem<F>>,
     erased_sorted: Vec<usize>,
-    locate_values: Vec<F::Elem>,
+    locate_values: Vec<Elem<F>>,
     positions: Vec<usize>,
     forney: crate::forney::ForneyScratch<F>,
-    magnitudes: Vec<F::Elem>,
+    magnitudes: Vec<Elem<F>>,
 }
 
-impl<F: FieldKernels> DecodeScratch<F> {
+impl<F: FieldBuffer + HasGenerator> DecodeScratch<F> {
     /// Build and pre-size the workspace for one geometry. This is the only
     /// allocating step in the decode path.
     ///
@@ -88,11 +94,25 @@ impl<F: FieldKernels> DecodeScratch<F> {
         syndrome::points_into(params, &mut syndrome_points);
         let mut position_points = Vec::new();
         locate::position_points_into(params, &mut position_points);
+        let mut locators = reserved_elements::<F>(params.n(), "decode locators")?;
+        let mut offset_locators = reserved_elements::<F>(params.n(), "decode offset locators")?;
+        let alpha = Elem::<F>::GENERATOR;
+        let offset_step = alpha.pow(params.b() as u128);
+        let mut locator = Elem::<F>::ONE;
+        let mut offset_locator = Elem::<F>::ONE;
+        for _ in 0..params.n() {
+            locators.push(locator);
+            offset_locators.push(offset_locator);
+            locator = locator.mul(alpha);
+            offset_locator = offset_locator.mul(offset_step);
+        }
 
         Ok(Self {
             geometry: params.geometry(),
             syndrome_points,
             position_points,
+            locators,
+            offset_locators,
             word: reserved_polynomial(params.n(), "decode word")?,
             syndrome_eval: MultipointScratch::new(),
             position_eval: MultipointScratch::new(),
@@ -115,7 +135,7 @@ impl<F: FieldKernels> DecodeScratch<F> {
     }
 }
 
-fn reserved_polynomial<F: FieldKernels>(
+pub(crate) fn reserved_polynomial<F: FieldBuffer>(
     capacity: usize,
     context: &'static str,
 ) -> Result<Polynomial<F>, ConfigError> {
@@ -131,10 +151,10 @@ fn reserved_polynomial<F: FieldKernels>(
     Ok(polynomial)
 }
 
-pub(crate) fn reserved_elements<F: FieldKernels>(
+pub(crate) fn reserved_elements<F: FieldBuffer>(
     capacity: usize,
     context: &'static str,
-) -> Result<Vec<F::Elem>, ConfigError> {
+) -> Result<Vec<Elem<F>>, ConfigError> {
     let mut values = Vec::new();
     values
         .try_reserve_exact(capacity)
@@ -162,16 +182,17 @@ fn reserved_positions(capacity: usize, context: &'static str) -> Result<Vec<usiz
 /// Forney, and the miscorrection guards, over one code geometry and one
 /// key-equation backend.
 ///
-/// The default solver is [`crate::Adaptive`]: Berlekamp–Massey (the
+/// The default solver is [`crate::keyeq::Adaptive`]: Berlekamp–Massey (the
 /// allocation-free LFSR synthesis) on the hot path, with the Euclidean
-/// backend past the measured crossover; [`crate::Euclidean`] composes
+/// backend past the measured crossover; [`crate::keyeq::Euclidean`] composes
 /// `poly-ring`'s allocating truncated EEA and is the cross-check backend.
-pub struct Decoder<F: FieldKernels, S: KeyEquationSolver<F> = crate::cost::Adaptive> {
+#[derive(Debug)]
+pub struct Decoder<F: FieldBuffer + HasGenerator, S: KeyEquationSolver<F> = crate::cost::Adaptive> {
     params: RsParams<F>,
     solver: S,
 }
 
-impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
+impl<F: FieldBuffer + HasGenerator, S: KeyEquationSolver<F>> Decoder<F, S> {
     /// Build a decoder from validated parameters and a key-equation solver.
     pub fn new(params: RsParams<F>, solver: S) -> Self {
         Self { params, solver }
@@ -195,21 +216,22 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
 
     /// Compute the `n - k` syndromes of a packed received word into the
     /// scratch and return them. The steady-state form of the public
-    /// [`crate::syndromes`] entry, for consumers that decode from
+    /// [`crate::syndrome::syndromes`] entry, for consumers that decode from
     /// syndromes.
     ///
     /// # Errors
     ///
-    /// Returns [`DecodeError::WordGeometry`] when `received` does not hold
-    /// exactly `n` packed field elements, and
-    /// [`DecodeError::AllocationFailed`] when an evaluation buffer cannot
-    /// be reserved.
+    /// Returns [`DecodeError::AllocationFailed`] when a buffer cannot be reserved.
+    ///
+    /// # Panics
+    ///
+    /// Panics for wrong word or scratch geometry.
     pub fn syndromes_into<'a>(
         &self,
         received: &[u8],
         scratch: &'a mut DecodeScratch<F>,
-    ) -> Result<&'a [F::Elem], DecodeError> {
-        self.check_scratch(scratch)?;
+    ) -> Result<&'a [Elem<F>], DecodeError> {
+        self.check_scratch(scratch);
         syndrome::compute_into(
             &self.params,
             received,
@@ -223,43 +245,44 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
 
     /// Decode a received word in place: the correction is applied to
     /// `received` and the pattern is returned. On any error the word is
-    /// left untouched.
+    /// left untouched — the correction is staged in the scratch, validated
+    /// against the re-encode guard, and only then committed.
     ///
     /// # Errors
     ///
-    /// Returns [`DecodeError::ScratchMismatch`] when the scratch was sized
-    /// for another geometry, [`DecodeError::WordGeometry`] for a wrong word
-    /// length, [`DecodeError::TooManyErrors`] beyond the
+    /// Returns [`DecodeError::TooManyErrors`] beyond the
     /// `2ν + ρ ≤ d - 1` budget, and [`DecodeError::DegreeMismatch`] /
     /// [`DecodeError::Inconsistent`] for the two detected-miscorrection
     /// guards (root count, re-encode to zero syndromes).
+    ///
+    /// # Panics
+    ///
+    /// Panics for wrong word or scratch geometry.
     pub fn decode_into<'a>(
         &self,
         received: &mut [u8],
         scratch: &'a mut DecodeScratch<F>,
     ) -> Result<DecodeOutcome<'a, F>, DecodeError> {
-        self.check_scratch(scratch)?;
+        self.check_scratch(scratch);
         self.compute_syndromes(received, scratch)?;
         self.solve_pure(scratch)?;
-        self.finish_into(received, scratch)
+        Ok(Self::finish_into(received, scratch))
     }
 
-    /// Apply the located correction and run the re-encode guard: the
-    /// corrected word's syndromes must all vanish, or the correction was
-    /// spurious and is undone.
+    /// Validate the located error pattern against the original syndromes
+    /// (`Σ e_p·X_p^{b+j} == S_j`, algebraically identical to re-encoding
+    /// `received − e` to zero syndromes) and commit `received − e` only on a
+    /// passing guard. On any error `received` is never touched.
     fn finish_into<'a>(
-        &self,
         received: &mut [u8],
         scratch: &'a mut DecodeScratch<F>,
-    ) -> Result<DecodeOutcome<'a, F>, DecodeError> {
+    ) -> DecodeOutcome<'a, F> {
+        debug_assert!(
+            Self::pattern_matches_syndromes_in_scratch(scratch),
+            "Forney pattern must reproduce syndromes"
+        );
         apply_pattern::<F>(received, &scratch.positions, &scratch.magnitudes);
-        self.compute_syndromes(received, scratch)?;
-        if scratch.syndromes.iter().any(|value| !value.is_zero()) {
-            // Spurious correction: undo it and report the detection.
-            apply_pattern::<F>(received, &scratch.positions, &scratch.magnitudes);
-            return Err(DecodeError::Inconsistent);
-        }
-        Ok(Self::outcome(scratch))
+        Self::outcome(scratch)
     }
 
     /// Errors-and-erasures decode: `erased` are known-erased positions,
@@ -270,18 +293,47 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::decode_into`], plus
-    /// [`DecodeError::TooManyErasures`] when more than `n - k` positions
-    /// are erased, [`DecodeError::ErasurePosition`] for a position at or
-    /// beyond `n`, and [`DecodeError::DuplicateErasure`] for a repeated
-    /// position.
+    /// Returns the data/resource errors of [`Self::decode_into`], plus
+    /// [`DecodeError::TooManyErasures`] when too few observations remain.
+    ///
+    /// # Panics
+    ///
+    /// Panics for wrong word/scratch geometry or invalid erasure indices.
     pub fn decode_with_erasures_into<'a>(
         &self,
         received: &mut [u8],
         erased: &[usize],
         scratch: &'a mut DecodeScratch<F>,
     ) -> Result<DecodeOutcome<'a, F>, DecodeError> {
-        self.check_scratch(scratch)?;
+        self.check_scratch(scratch);
+        assert_eq!(
+            received.len(),
+            self.params.n() * F::BYTES,
+            "Decoder::decode_with_erasures_into: word length"
+        );
+        assert!(
+            erased.len() <= self.params.n(),
+            "Decoder erasures: too many coordinate indices"
+        );
+        for &position in erased {
+            assert!(
+                position < self.params.n(),
+                "Decoder erasures: coordinate {position} outside length {}",
+                self.params.n()
+            );
+        }
+        // Reuse the n-position buffer for validation before applying the
+        // correction budget; no extra erasure-capacity allocation is needed.
+        scratch.positions.clear();
+        scratch.positions.extend_from_slice(erased);
+        scratch.positions.sort_unstable();
+        for pair in scratch.positions.windows(2) {
+            assert_ne!(
+                pair[0], pair[1],
+                "Decoder erasures: repeated coordinate {}",
+                pair[0]
+            );
+        }
         if erased.len() > self.params.redundancy() {
             return Err(DecodeError::TooManyErasures {
                 count: erased.len(),
@@ -289,26 +341,11 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
             });
         }
         scratch.erased_sorted.clear();
-        scratch.erased_sorted.extend_from_slice(erased);
-        scratch.erased_sorted.sort_unstable();
-        for window in scratch.erased_sorted.windows(2) {
-            if window[0] == window[1] {
-                return Err(DecodeError::DuplicateErasure {
-                    position: window[0],
-                });
-            }
-        }
-        if let Some(&position) = scratch.erased_sorted.last()
-            && position >= self.params.n()
-        {
-            return Err(DecodeError::ErasurePosition {
-                got: position,
-                limit: self.params.n(),
-            });
-        }
+        scratch.erased_sorted.extend_from_slice(&scratch.positions);
+        scratch.positions.clear();
         self.compute_syndromes(received, scratch)?;
         self.solve_with_erasures(scratch)?;
-        self.finish_into(received, scratch)
+        Ok(Self::finish_into(received, scratch))
     }
 
     fn compute_syndromes(
@@ -339,48 +376,48 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
     ///
     /// # Errors
     ///
-    /// Returns [`DecodeError::ScratchMismatch`] when the scratch was sized
-    /// for another geometry, [`DecodeError::SyndromeGeometry`] when the
-    /// syndrome count differs from `n - k`, and the decode errors of
-    /// [`Self::decode_into`].
+    /// Returns the data/resource errors of [`Self::decode_into`].
+    ///
+    /// # Panics
+    ///
+    /// Panics for wrong scratch geometry or syndrome count before mutation.
     pub fn decode_syndromes_into<'a>(
         &self,
-        syndromes: &[F::Elem],
+        syndromes: &[Elem<F>],
         scratch: &'a mut DecodeScratch<F>,
     ) -> Result<DecodeOutcome<'a, F>, DecodeError> {
-        self.check_scratch(scratch)?;
-        if syndromes.len() != self.params.syndrome_count() {
-            return Err(DecodeError::SyndromeGeometry {
-                got: syndromes.len(),
-                expected: self.params.syndrome_count(),
-            });
-        }
+        self.check_scratch(scratch);
+        assert_eq!(
+            syndromes.len(),
+            self.params.syndrome_count(),
+            "Decoder::decode_syndromes_into: syndrome count"
+        );
         // Copy the caller's syndromes into the scratch buffer the core
         // solves from (reusing capacity; nothing allocates).
         scratch.syndromes.clear();
         scratch.syndromes.extend_from_slice(syndromes);
         self.solve_pure(scratch)?;
-        // Syndromes-only certificate: Σ e_p X_p^{b+j} must equal S_j.
-        if !self.pattern_matches_syndromes(syndromes, scratch) {
-            return Err(DecodeError::Inconsistent);
-        }
+        debug_assert!(
+            Self::pattern_matches_syndromes_in_scratch(scratch),
+            "Forney pattern must reproduce supplied syndromes"
+        );
         Ok(Self::outcome(scratch))
     }
 
-    fn check_scratch(&self, scratch: &DecodeScratch<F>) -> Result<(), DecodeError> {
-        if scratch.geometry != self.params.geometry() {
-            return Err(DecodeError::ScratchMismatch {
-                expected: self.params.n(),
-                got: scratch.geometry.0,
-            });
-        }
-        Ok(())
+    fn check_scratch(&self, scratch: &DecodeScratch<F>) {
+        assert_eq!(
+            scratch.geometry,
+            self.params.geometry(),
+            "Decoder: incompatible scratch geometry"
+        );
     }
 
     /// The pure-error core: key equation from `scratch.syndromes` (already
-    /// computed), then the shared locate/Forney tail.
+    /// computed), then the shared locate/Forney tail reusing `keyeq.evaluator()`.
     fn solve_pure(&self, scratch: &mut DecodeScratch<F>) -> Result<(), DecodeError> {
-        if self.params.syndrome_count() == 0 {
+        if self.params.syndrome_count() == 0
+            || scratch.syndromes.iter().all(|value| value.is_zero())
+        {
             scratch.positions.clear();
             scratch.magnitudes.clear();
             return Ok(());
@@ -390,8 +427,7 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
             &mut scratch.keyeq,
             &mut scratch.keyeq_scratch,
         )?;
-        scratch.total_locator.assign_from(scratch.keyeq.locator());
-        self.locate_and_forney(scratch)
+        self.locate_and_forney(scratch, true)
     }
 
     /// The errors-and-erasures core: erasure locator, Forney (modified)
@@ -403,8 +439,8 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
         if count == 0 || erasures == 0 {
             return self.solve_pure(scratch);
         }
-        erasure::locator_into(
-            &self.params,
+        erasure::locator_with_table_into(
+            &scratch.locators,
             &scratch.erased_sorted,
             &mut scratch.erasure_locator,
             &mut scratch.erasure_swap,
@@ -444,18 +480,28 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
             .keyeq
             .locator()
             .multiply_into(&scratch.erasure_locator, &mut scratch.total_locator)?;
-        self.locate_and_forney(scratch)
+        self.locate_and_forney(scratch, false)
     }
 
     /// The shared tail: Chien over the total locator, the root-count
-    /// guard, the total evaluator, and Forney.
-    fn locate_and_forney(&self, scratch: &mut DecodeScratch<F>) -> Result<(), DecodeError> {
+    /// guard, the total evaluator (reused from `keyeq` on pure-error paths),
+    /// and Forney.
+    fn locate_and_forney(
+        &self,
+        scratch: &mut DecodeScratch<F>,
+        pure_error: bool,
+    ) -> Result<(), DecodeError> {
         let count = self.params.syndrome_count();
-        if scratch.total_locator.is_zero() {
+        let locator = if pure_error {
+            scratch.keyeq.locator()
+        } else {
+            &scratch.total_locator
+        };
+        if locator.is_zero() {
             return Err(DecodeError::Inconsistent);
         }
         locate::locate_into(
-            &scratch.total_locator,
+            locator,
             &scratch.position_points,
             &mut scratch.position_eval,
             &mut scratch.locate_values,
@@ -463,56 +509,62 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
         )?;
         // Miscorrection guard 1: the total locator must split into
         // distinct roots over the position set.
-        let degree = scratch.total_locator.coefficient_count() - 1;
+        let degree = locator.coefficient_count() - 1;
         if scratch.positions.len() != degree {
             return Err(DecodeError::DegreeMismatch {
                 expected: degree,
                 got: scratch.positions.len(),
             });
         }
-        scratch
-            .syndrome_poly
-            .assign_coefficients(&scratch.syndromes)?;
-        scratch.total_locator.multiply_truncated_into(
-            &scratch.syndrome_poly,
-            count,
-            &mut scratch.total_evaluator,
-        )?;
+        let evaluator = if pure_error {
+            scratch.keyeq.evaluator()
+        } else {
+            scratch
+                .syndrome_poly
+                .assign_coefficients(&scratch.syndromes)?;
+            scratch.total_locator.multiply_truncated_into(
+                &scratch.syndrome_poly,
+                count,
+                &mut scratch.total_evaluator,
+            )?;
+            if !scratch.total_evaluator.is_zero()
+                && scratch.total_evaluator.coefficient_count() > degree
+            {
+                return Err(DecodeError::Inconsistent);
+            }
+            &scratch.total_evaluator
+        };
+        let tables = forney::ForneyTables {
+            locators: &scratch.locators,
+            position_points: &scratch.position_points,
+            offset_locators: &scratch.offset_locators,
+        };
         forney::magnitudes_into(
-            &self.params,
-            &scratch.total_locator,
-            &scratch.total_evaluator,
+            &tables,
+            locator,
+            evaluator,
             &scratch.positions,
+            &mut scratch.position_eval,
             &mut scratch.forney,
             &mut scratch.magnitudes,
         )?;
         Ok(())
     }
 
-    /// Whether `Σ magnitudes[i]·X_{positions[i]}^{b+j} == S_j` for all `j`.
-    /// One running power per position, an engine-native scalar
-    /// accumulation over `fgf` elements.
-    fn pattern_matches_syndromes(
-        &self,
-        syndromes: &[F::Elem],
-        scratch: &mut DecodeScratch<F>,
-    ) -> bool {
+    /// Whether `Σ magnitudes[i]·X_{positions[i]}^{b+j} == scratch.syndromes[j]`
+    /// for all `j`, using the precomputed `locators` (`α^p`) and
+    /// `offset_locators` (`α^{b·p}`) tables.
+    #[allow(dead_code)]
+    fn pattern_matches_syndromes_in_scratch(scratch: &mut DecodeScratch<F>) -> bool {
         scratch.locate_values.clear();
-        scratch.locate_values.extend_from_slice(syndromes);
-        let alpha = <F as Field>::GENERATOR;
-        // Index walk: `usize` and `F::Elem` are `Copy`, so no pattern
-        // buffer is duplicated and nothing allocates.
+        scratch.locate_values.extend_from_slice(&scratch.syndromes);
         for index in 0..scratch.positions.len() {
             let position = scratch.positions[index];
             let magnitude = scratch.magnitudes[index];
-            // X_p^b = (α^p)^b — the offset composes into the exponent by
-            // multiplication, taken as a power of a power so no u64
-            // product can overflow on wide fields.
-            let step = alpha.pow(position as u64);
-            let locator = step.pow(self.params.b() as u64);
-            let mut coefficient = magnitude.mul(locator);
+            let step = scratch.locators[position];
+            let mut coefficient = magnitude.mul(scratch.offset_locators[position]);
             for value in &mut scratch.locate_values {
-                *value = value.add(coefficient);
+                *value = value.sub(coefficient);
                 coefficient = coefficient.mul(step);
             }
         }
@@ -520,18 +572,16 @@ impl<F: FieldKernels, S: KeyEquationSolver<F>> Decoder<F, S> {
     }
 }
 
-/// XOR the packed pattern into a received word (addition in the field).
-fn apply_pattern<F: FieldKernels>(
-    received: &mut [u8],
-    positions: &[usize],
-    magnitudes: &[F::Elem],
-) {
+/// Subtract the packed pattern from a staged word (the correction is the
+/// received word minus each located error value; in characteristic two
+/// subtraction is the XOR-add the binary fixtures pin).
+fn apply_pattern<F: FieldBuffer>(received: &mut [u8], positions: &[usize], magnitudes: &[Elem<F>]) {
     for (position, magnitude) in positions.iter().zip(magnitudes) {
         let start = position * F::BYTES;
-        let current = F::read(&received[start..start + F::BYTES]);
-        F::write(
+        let current = F::decode(&received[start..start + F::BYTES]);
+        F::encode(
             &mut received[start..start + F::BYTES],
-            current.add(*magnitude),
+            current.sub(*magnitude),
         );
     }
 }

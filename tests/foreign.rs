@@ -18,8 +18,9 @@
 
 mod common;
 
-use syndrome_engine::KeyEquationSolver;
-
+use common::Gf8B;
+use fgf::Elem;
+use key_equation_engine::keyeq::KeyEquationSolver;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
@@ -118,7 +119,7 @@ fn interpreter() -> Option<Vec<String>> {
 
 fn run_protocol(requests: &str) -> Option<Vec<String>> {
     let mut argv = interpreter()?;
-    let script_path = std::env::temp_dir().join("syndrome_engine_galois.py");
+    let script_path = std::env::temp_dir().join("key_equation_engine_galois.py");
     std::fs::write(&script_path, SCRIPT).expect("write protocol script");
     argv.push(
         script_path
@@ -198,21 +199,23 @@ fn galois_field_and_solver_differential() {
 
     // A real decode scenario at the correction boundary: codeword, t
     // errors, solve — send the locator. (31, 19) has t = 6.
-    let params = syndrome_engine::RsParams::<fgf::Gf8B>::new(31, 19, 1).expect("params");
+    let params = key_equation_engine::params::RsParams::<common::Gf8B>::new(31, 19, 1);
     let sent = common::random_codeword(&params, 0xD200);
     let mut received = sent.clone();
     let mut positions = common::distinct_positions(31, 6, 0xD201);
     positions.sort();
     let mut error_state = 0xD202;
-    common::inject::<fgf::Gf8B>(&mut received, &positions, &mut error_state);
-    let values = syndrome_engine::syndromes(&params, &received).expect("syndromes");
-    let mut keyeq = syndrome_engine::KeyEquation::<fgf::Gf8B>::with_capacity(16).expect("keyeq");
-    let mut scratch = syndrome_engine::KeyEqScratch::with_capacity(values.len()).expect("scratch");
-    syndrome_engine::BerlekampMassey
+    common::inject::<common::Gf8B>(&mut received, &positions, &mut error_state);
+    let values = key_equation_engine::syndrome::syndromes(&params, &received).expect("syndromes");
+    let mut keyeq =
+        key_equation_engine::keyeq::KeyEquation::<common::Gf8B>::with_capacity(16).expect("keyeq");
+    let mut scratch =
+        key_equation_engine::keyeq::KeyEqScratch::with_capacity(values.len()).expect("scratch");
+    key_equation_engine::keyeq::BerlekampMassey
         .solve(
             &[&values
                 .iter()
-                .map(|v| fgf::gf8b::Elem::from_raw(v.to_raw()))
+                .map(|v| Elem::<Gf8B>::from_raw(v.to_raw()))
                 .collect::<Vec<_>>()],
             &mut keyeq,
             &mut scratch,
@@ -221,7 +224,7 @@ fn galois_field_and_solver_differential() {
     let locator: Vec<u8> = keyeq
         .locator()
         .coefficients()
-        .map(|c: fgf::gf8b::Elem| c.to_raw())
+        .map(|c: Elem<Gf8B>| c.to_raw())
         .collect();
     requests.push_str(&format!(
         "ROOTS {} {}\n",
@@ -262,23 +265,24 @@ fn galois_field_and_solver_differential() {
     // 1. Berlekamp–Massey agrees with the engine on every sequence.
     for (response, sequence) in responses.iter().zip(&sequences) {
         let expected = parse_values(response);
-        let elements: Vec<fgf::gf8b::Elem> = sequence
+        let elements: Vec<Elem<Gf8B>> = sequence
             .iter()
-            .map(|raw| fgf::gf8b::Elem::from_raw(*raw))
+            .map(|raw| Elem::<Gf8B>::from_raw(*raw))
             .collect();
-        let mut out = syndrome_engine::KeyEquation::<fgf::Gf8B>::with_capacity(48).expect("out");
-        let mut scratch =
-            syndrome_engine::KeyEqScratch::with_capacity(elements.len()).expect("scratch");
+        let mut out = key_equation_engine::keyeq::KeyEquation::<common::Gf8B>::with_capacity(48)
+            .expect("out");
+        let mut scratch = key_equation_engine::keyeq::KeyEqScratch::with_capacity(elements.len())
+            .expect("scratch");
         // galois may solve sequences the engine's budget rejects; on Ok the
         // locators must match exactly (both normalized at the constant).
-        if syndrome_engine::BerlekampMassey
+        if key_equation_engine::keyeq::BerlekampMassey
             .solve(&[&elements], &mut out, &mut scratch)
             .is_ok()
         {
             let produced: Vec<u8> = out
                 .locator()
                 .coefficients()
-                .map(|c: fgf::gf8b::Elem| c.to_raw())
+                .map(|c: Elem<Gf8B>| c.to_raw())
                 .collect();
             assert_eq!(
                 produced, expected,
@@ -304,14 +308,14 @@ fn galois_field_and_solver_differential() {
     assert_eq!(root_positions, positions);
 
     // 3. Syndrome vectors agree byte for byte, including the b = 3 offset.
-    let mine = syndrome_engine::syndromes(&params, &word).expect("syndromes");
+    let mine = key_equation_engine::syndrome::syndromes(&params, &word).expect("syndromes");
     let theirs: Vec<u8> = responses[sequences.len() + 1]
         .split_whitespace()
         .map(|value| value.parse::<u8>().expect("syndrome"))
         .collect();
     assert_eq!(mine.iter().map(|v| v.to_raw()).collect::<Vec<_>>(), theirs);
-    let params_b3 = syndrome_engine::RsParams::<fgf::Gf8B>::new(17, 8, 3).expect("params");
-    let mine = syndrome_engine::syndromes(&params_b3, &word_b3).expect("syndromes");
+    let params_b3 = key_equation_engine::params::RsParams::<common::Gf8B>::new(17, 8, 3);
+    let mine = key_equation_engine::syndrome::syndromes(&params_b3, &word_b3).expect("syndromes");
     let theirs: Vec<u8> = responses[sequences.len() + 2]
         .split_whitespace()
         .map(|value| value.parse::<u8>().expect("syndrome"))
@@ -326,7 +330,7 @@ fn galois_field_and_solver_differential() {
         let theirs = parse_values(response);
         let mine: Vec<u8> = common::generator(params)
             .coefficients()
-            .map(|c: fgf::gf8b::Elem| c.to_raw())
+            .map(|c: Elem<Gf8B>| c.to_raw())
             .collect();
         assert_eq!(mine, theirs);
     }

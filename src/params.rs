@@ -2,29 +2,28 @@
 
 use core::marker::PhantomData;
 
-use fgf::kernel::FieldKernels;
-
-use crate::error::ConfigError;
+use fgf::FieldBuffer;
 
 /// Code geometry and syndrome convention. Immutable after construction; a
 /// decoder is built once from it and sizes its scratch from it.
 ///
 /// The two halves of the index convention are the primitive element
-/// `F::GENERATOR` and the offset `b`: the syndromes of a received word
+/// `Elem::<F>::GENERATOR` and the offset `b`: the syndromes of a received
+/// word
 /// `R(x) = Σ_p r_p x^p` (coefficient `r_p` at degree `p`, low degree first)
 /// are `S_j = R(α^{b+j})` for `j = 0..n-k`, and a position `p` is in error
 /// exactly when the error locator vanishes at `α^{-p}`. A decoder built with
 /// one `(b, F)` pair cannot read a word encoded against another; this
 /// struct is the only place the convention is stated.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct RsParams<F: FieldKernels> {
+pub struct RsParams<F: FieldBuffer> {
     n: usize,
     k: usize,
     b: usize,
     field: PhantomData<F>,
 }
 
-impl<F: FieldKernels> core::fmt::Debug for RsParams<F> {
+impl<F: FieldBuffer> core::fmt::Debug for RsParams<F> {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("RsParams")
@@ -36,7 +35,7 @@ impl<F: FieldKernels> core::fmt::Debug for RsParams<F> {
     }
 }
 
-impl<F: FieldKernels> RsParams<F> {
+impl<F: FieldBuffer> RsParams<F> {
     /// Validate the geometry and construct the parameters.
     ///
     /// The code is the `n`-length code over `F` whose parity checks are the
@@ -44,29 +43,33 @@ impl<F: FieldKernels> RsParams<F> {
     /// radius is `t = (n - k) / 2` and the error-plus-erasure budget is
     /// `2ν + ρ ≤ n - k`.
     ///
-    /// # Errors
+    /// # Panics
     ///
-    /// Returns [`ConfigError::BlockTooLong`] if `n > |F*|`,
-    /// [`ConfigError::Dimension`] if `k` is zero or exceeds `n`, and
-    /// [`ConfigError::Offset`] if `b ≥ |F*|`. A rejected construction
-    /// returns nothing; no state exists to corrupt.
-    pub fn new(n: usize, k: usize, b: usize) -> Result<Self, ConfigError> {
+    /// Panics for a zero/oversized dimension, a length beyond the distinct
+    /// nonzero positions, an invalid root offset, or overflowing byte geometry.
+    #[must_use]
+    pub fn new(n: usize, k: usize, b: usize) -> Self {
         let order = F::ORDER - 1;
-        if u128::try_from(n).unwrap_or(u128::MAX) > order {
-            return Err(ConfigError::BlockTooLong { n, order });
-        }
-        if k == 0 || k > n {
-            return Err(ConfigError::Dimension { k, n });
-        }
-        if u128::try_from(b).unwrap_or(u128::MAX) >= order {
-            return Err(ConfigError::Offset { b, order });
-        }
-        Ok(Self {
+        assert!(
+            (n as u128) <= order,
+            "RsParams::new: length {n} exceeds order {order}"
+        );
+        assert!(
+            k > 0 && k <= n,
+            "RsParams::new: dimension {k} outside 1..={n}"
+        );
+        assert!(
+            (b as u128) < order,
+            "RsParams::new: offset {b} exceeds order {order}"
+        );
+        n.checked_mul(F::BYTES)
+            .expect("RsParams::new: byte geometry overflows");
+        Self {
             n,
             k,
             b,
             field: PhantomData,
-        })
+        }
     }
 
     /// Block length.

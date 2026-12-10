@@ -1,0 +1,291 @@
+pub mod key_equation_engine
+pub mod key_equation_engine::decoder
+pub struct key_equation_engine::decoder::DecodeOutcome<'a, F: fgf::field::FieldBuffer>
+impl<F: fgf::field::FieldBuffer> key_equation_engine::decoder::DecodeOutcome<'_, F>
+pub fn key_equation_engine::decoder::DecodeOutcome<'_, F>::error_count(&self) -> usize
+pub fn key_equation_engine::decoder::DecodeOutcome<'_, F>::magnitudes(&self) -> &[fgf::field::Elem<F>]
+pub fn key_equation_engine::decoder::DecodeOutcome<'_, F>::positions(&self) -> &[usize]
+impl<'a, F: core::fmt::Debug + fgf::field::FieldBuffer> core::fmt::Debug for key_equation_engine::decoder::DecodeOutcome<'a, F>
+pub fn key_equation_engine::decoder::DecodeOutcome<'a, F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a, F> core::marker::Freeze for key_equation_engine::decoder::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::Freeze
+impl<'a, F> core::marker::Send for key_equation_engine::decoder::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::Send
+impl<'a, F> core::marker::Sync for key_equation_engine::decoder::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::Sync
+impl<'a, F> core::marker::Unpin for key_equation_engine::decoder::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::Unpin
+impl<'a, F> core::marker::UnsafeUnpin for key_equation_engine::decoder::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::UnsafeUnpin
+impl<'a, F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::decoder::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::panic::unwind_safe::RefUnwindSafe
+impl<'a, F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::decoder::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::panic::unwind_safe::UnwindSafe
+pub struct key_equation_engine::decoder::DecodeScratch<F: fgf::field::FieldBuffer + fgf::field::HasGenerator>
+impl<F: fgf::field::FieldBuffer + fgf::field::HasGenerator> key_equation_engine::decoder::DecodeScratch<F>
+pub fn key_equation_engine::decoder::DecodeScratch<F>::new(&key_equation_engine::params::RsParams<F>) -> core::result::Result<Self, key_equation_engine::error::ConfigError>
+impl<F: core::fmt::Debug + fgf::field::FieldBuffer + fgf::field::HasGenerator> core::fmt::Debug for key_equation_engine::decoder::DecodeScratch<F>
+pub fn key_equation_engine::decoder::DecodeScratch<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F> core::marker::Freeze for key_equation_engine::decoder::DecodeScratch<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze, poly_ring::poly::dense::Polynomial<F>: core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze, poly_ring::eval::multipoint::MultipointScratch<F>: core::marker::Freeze + core::marker::Freeze, key_equation_engine::keyeq::KeyEquation<F>: core::marker::Freeze, key_equation_engine::keyeq::KeyEqScratch<F>: core::marker::Freeze, ForneyScratch<F>: core::marker::Freeze
+impl<F> core::marker::Send for key_equation_engine::decoder::DecodeScratch<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send, poly_ring::poly::dense::Polynomial<F>: core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send, poly_ring::eval::multipoint::MultipointScratch<F>: core::marker::Send + core::marker::Send, key_equation_engine::keyeq::KeyEquation<F>: core::marker::Send, key_equation_engine::keyeq::KeyEqScratch<F>: core::marker::Send, ForneyScratch<F>: core::marker::Send
+impl<F> core::marker::Sync for key_equation_engine::decoder::DecodeScratch<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync, poly_ring::poly::dense::Polynomial<F>: core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync, poly_ring::eval::multipoint::MultipointScratch<F>: core::marker::Sync + core::marker::Sync, key_equation_engine::keyeq::KeyEquation<F>: core::marker::Sync, key_equation_engine::keyeq::KeyEqScratch<F>: core::marker::Sync, ForneyScratch<F>: core::marker::Sync
+impl<F> core::marker::Unpin for key_equation_engine::decoder::DecodeScratch<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin, poly_ring::poly::dense::Polynomial<F>: core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin, poly_ring::eval::multipoint::MultipointScratch<F>: core::marker::Unpin + core::marker::Unpin, key_equation_engine::keyeq::KeyEquation<F>: core::marker::Unpin, key_equation_engine::keyeq::KeyEqScratch<F>: core::marker::Unpin, ForneyScratch<F>: core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for key_equation_engine::decoder::DecodeScratch<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin, poly_ring::poly::dense::Polynomial<F>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin, poly_ring::eval::multipoint::MultipointScratch<F>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin, key_equation_engine::keyeq::KeyEquation<F>: core::marker::UnsafeUnpin, key_equation_engine::keyeq::KeyEqScratch<F>: core::marker::UnsafeUnpin, ForneyScratch<F>: core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::decoder::DecodeScratch<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe, poly_ring::poly::dense::Polynomial<F>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe, poly_ring::eval::multipoint::MultipointScratch<F>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe, key_equation_engine::keyeq::KeyEquation<F>: core::panic::unwind_safe::RefUnwindSafe, key_equation_engine::keyeq::KeyEqScratch<F>: core::panic::unwind_safe::RefUnwindSafe, ForneyScratch<F>: core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::decoder::DecodeScratch<F> where alloc::vec::Vec<fgf::field::Elem<F>>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe, poly_ring::poly::dense::Polynomial<F>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe, poly_ring::eval::multipoint::MultipointScratch<F>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe, key_equation_engine::keyeq::KeyEquation<F>: core::panic::unwind_safe::UnwindSafe, key_equation_engine::keyeq::KeyEqScratch<F>: core::panic::unwind_safe::UnwindSafe, ForneyScratch<F>: core::panic::unwind_safe::UnwindSafe
+pub struct key_equation_engine::decoder::Decoder<F: fgf::field::FieldBuffer + fgf::field::HasGenerator, S: key_equation_engine::keyeq::KeyEquationSolver<F>>
+impl<F: fgf::field::FieldBuffer + fgf::field::HasGenerator, S: key_equation_engine::keyeq::KeyEquationSolver<F>> key_equation_engine::decoder::Decoder<F, S>
+pub fn key_equation_engine::decoder::Decoder<F, S>::decode_into<'a>(&self, &mut [u8], &'a mut key_equation_engine::decoder::DecodeScratch<F>) -> core::result::Result<key_equation_engine::decoder::DecodeOutcome<'a, F>, key_equation_engine::error::DecodeError>
+pub fn key_equation_engine::decoder::Decoder<F, S>::decode_syndromes_into<'a>(&self, &[fgf::field::Elem<F>], &'a mut key_equation_engine::decoder::DecodeScratch<F>) -> core::result::Result<key_equation_engine::decoder::DecodeOutcome<'a, F>, key_equation_engine::error::DecodeError>
+pub fn key_equation_engine::decoder::Decoder<F, S>::decode_with_erasures_into<'a>(&self, &mut [u8], &[usize], &'a mut key_equation_engine::decoder::DecodeScratch<F>) -> core::result::Result<key_equation_engine::decoder::DecodeOutcome<'a, F>, key_equation_engine::error::DecodeError>
+pub fn key_equation_engine::decoder::Decoder<F, S>::new(key_equation_engine::params::RsParams<F>, S) -> Self
+pub fn key_equation_engine::decoder::Decoder<F, S>::params(&self) -> &key_equation_engine::params::RsParams<F>
+pub fn key_equation_engine::decoder::Decoder<F, S>::scratch(&self) -> core::result::Result<key_equation_engine::decoder::DecodeScratch<F>, key_equation_engine::error::ConfigError>
+pub fn key_equation_engine::decoder::Decoder<F, S>::syndromes_into<'a>(&self, &[u8], &'a mut key_equation_engine::decoder::DecodeScratch<F>) -> core::result::Result<&'a [fgf::field::Elem<F>], key_equation_engine::error::DecodeError>
+impl<F: core::fmt::Debug + fgf::field::FieldBuffer + fgf::field::HasGenerator, S: core::fmt::Debug + key_equation_engine::keyeq::KeyEquationSolver<F>> core::fmt::Debug for key_equation_engine::decoder::Decoder<F, S>
+pub fn key_equation_engine::decoder::Decoder<F, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F, S> core::marker::Freeze for key_equation_engine::decoder::Decoder<F, S> where key_equation_engine::params::RsParams<F>: core::marker::Freeze, S: core::marker::Freeze
+impl<F, S> core::marker::Send for key_equation_engine::decoder::Decoder<F, S> where key_equation_engine::params::RsParams<F>: core::marker::Send, S: core::marker::Send
+impl<F, S> core::marker::Sync for key_equation_engine::decoder::Decoder<F, S> where key_equation_engine::params::RsParams<F>: core::marker::Sync, S: core::marker::Sync
+impl<F, S> core::marker::Unpin for key_equation_engine::decoder::Decoder<F, S> where key_equation_engine::params::RsParams<F>: core::marker::Unpin, S: core::marker::Unpin
+impl<F, S> core::marker::UnsafeUnpin for key_equation_engine::decoder::Decoder<F, S> where key_equation_engine::params::RsParams<F>: core::marker::UnsafeUnpin, S: core::marker::UnsafeUnpin
+impl<F, S> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::decoder::Decoder<F, S> where key_equation_engine::params::RsParams<F>: core::panic::unwind_safe::RefUnwindSafe, S: core::panic::unwind_safe::RefUnwindSafe
+impl<F, S> core::panic::unwind_safe::UnwindSafe for key_equation_engine::decoder::Decoder<F, S> where key_equation_engine::params::RsParams<F>: core::panic::unwind_safe::UnwindSafe, S: core::panic::unwind_safe::UnwindSafe
+pub mod key_equation_engine::error
+#[non_exhaustive] pub enum key_equation_engine::error::ConfigError
+pub key_equation_engine::error::ConfigError::AllocationFailed
+pub key_equation_engine::error::ConfigError::AllocationFailed::context: &'static str
+pub key_equation_engine::error::ConfigError::AllocationFailed::element_size: usize
+pub key_equation_engine::error::ConfigError::AllocationFailed::elements: usize
+impl core::clone::Clone for key_equation_engine::error::ConfigError
+pub fn key_equation_engine::error::ConfigError::clone(&self) -> Self
+impl core::clone::TrivialClone for key_equation_engine::error::ConfigError
+impl core::cmp::Eq for key_equation_engine::error::ConfigError
+pub fn key_equation_engine::error::ConfigError::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for key_equation_engine::error::ConfigError
+pub fn key_equation_engine::error::ConfigError::eq(&self, &Self) -> bool
+impl core::error::Error for key_equation_engine::error::ConfigError
+impl core::fmt::Debug for key_equation_engine::error::ConfigError
+pub fn key_equation_engine::error::ConfigError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for key_equation_engine::error::ConfigError
+pub fn key_equation_engine::error::ConfigError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for key_equation_engine::error::ConfigError
+impl core::marker::StructuralPartialEq for key_equation_engine::error::ConfigError
+impl core::marker::Freeze for key_equation_engine::error::ConfigError
+impl core::marker::Send for key_equation_engine::error::ConfigError
+impl core::marker::Sync for key_equation_engine::error::ConfigError
+impl core::marker::Unpin for key_equation_engine::error::ConfigError
+impl core::marker::UnsafeUnpin for key_equation_engine::error::ConfigError
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::error::ConfigError
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::error::ConfigError
+#[non_exhaustive] pub enum key_equation_engine::error::DecodeError
+pub key_equation_engine::error::DecodeError::AllocationFailed
+pub key_equation_engine::error::DecodeError::AllocationFailed::context: &'static str
+pub key_equation_engine::error::DecodeError::DegreeMismatch
+pub key_equation_engine::error::DecodeError::DegreeMismatch::expected: usize
+pub key_equation_engine::error::DecodeError::DegreeMismatch::got: usize
+pub key_equation_engine::error::DecodeError::Inconsistent
+pub key_equation_engine::error::DecodeError::TooManyErasures
+pub key_equation_engine::error::DecodeError::TooManyErasures::count: usize
+pub key_equation_engine::error::DecodeError::TooManyErasures::limit: usize
+pub key_equation_engine::error::DecodeError::TooManyErrors
+pub key_equation_engine::error::DecodeError::TooManyErrors::erasures: usize
+pub key_equation_engine::error::DecodeError::TooManyErrors::errors: usize
+pub key_equation_engine::error::DecodeError::TooManyErrors::limit: usize
+impl core::clone::Clone for key_equation_engine::error::DecodeError
+pub fn key_equation_engine::error::DecodeError::clone(&self) -> Self
+impl core::clone::TrivialClone for key_equation_engine::error::DecodeError
+impl core::cmp::Eq for key_equation_engine::error::DecodeError
+pub fn key_equation_engine::error::DecodeError::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for key_equation_engine::error::DecodeError
+pub fn key_equation_engine::error::DecodeError::eq(&self, &Self) -> bool
+impl core::convert::From<poly_ring::error::AllocationError> for key_equation_engine::error::DecodeError
+pub fn key_equation_engine::error::DecodeError::from(poly_ring::error::AllocationError) -> Self
+impl core::error::Error for key_equation_engine::error::DecodeError
+impl core::fmt::Debug for key_equation_engine::error::DecodeError
+pub fn key_equation_engine::error::DecodeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for key_equation_engine::error::DecodeError
+pub fn key_equation_engine::error::DecodeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for key_equation_engine::error::DecodeError
+impl core::marker::StructuralPartialEq for key_equation_engine::error::DecodeError
+impl core::marker::Freeze for key_equation_engine::error::DecodeError
+impl core::marker::Send for key_equation_engine::error::DecodeError
+impl core::marker::Sync for key_equation_engine::error::DecodeError
+impl core::marker::Unpin for key_equation_engine::error::DecodeError
+impl core::marker::UnsafeUnpin for key_equation_engine::error::DecodeError
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::error::DecodeError
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::error::DecodeError
+#[non_exhaustive] pub enum key_equation_engine::error::ReconstructionError
+pub key_equation_engine::error::ReconstructionError::AllocationFailed
+pub key_equation_engine::error::ReconstructionError::AllocationFailed::context: &'static str
+pub key_equation_engine::error::ReconstructionError::Undecodable
+impl core::clone::Clone for key_equation_engine::error::ReconstructionError
+pub fn key_equation_engine::error::ReconstructionError::clone(&self) -> Self
+impl core::clone::TrivialClone for key_equation_engine::error::ReconstructionError
+impl core::cmp::Eq for key_equation_engine::error::ReconstructionError
+pub fn key_equation_engine::error::ReconstructionError::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for key_equation_engine::error::ReconstructionError
+pub fn key_equation_engine::error::ReconstructionError::eq(&self, &Self) -> bool
+impl core::convert::From<poly_ring::error::AllocationError> for key_equation_engine::error::ReconstructionError
+pub fn key_equation_engine::error::ReconstructionError::from(poly_ring::error::AllocationError) -> Self
+impl core::error::Error for key_equation_engine::error::ReconstructionError
+impl core::fmt::Debug for key_equation_engine::error::ReconstructionError
+pub fn key_equation_engine::error::ReconstructionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for key_equation_engine::error::ReconstructionError
+pub fn key_equation_engine::error::ReconstructionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for key_equation_engine::error::ReconstructionError
+impl core::marker::StructuralPartialEq for key_equation_engine::error::ReconstructionError
+impl core::marker::Freeze for key_equation_engine::error::ReconstructionError
+impl core::marker::Send for key_equation_engine::error::ReconstructionError
+impl core::marker::Sync for key_equation_engine::error::ReconstructionError
+impl core::marker::Unpin for key_equation_engine::error::ReconstructionError
+impl core::marker::UnsafeUnpin for key_equation_engine::error::ReconstructionError
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::error::ReconstructionError
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::error::ReconstructionError
+pub mod key_equation_engine::keyeq
+pub struct key_equation_engine::keyeq::Adaptive
+impl core::clone::Clone for key_equation_engine::keyeq::Adaptive
+pub fn key_equation_engine::keyeq::Adaptive::clone(&self) -> Self
+impl core::clone::TrivialClone for key_equation_engine::keyeq::Adaptive
+impl core::cmp::Eq for key_equation_engine::keyeq::Adaptive
+impl core::cmp::PartialEq for key_equation_engine::keyeq::Adaptive
+pub fn key_equation_engine::keyeq::Adaptive::eq(&self, &Self) -> bool
+impl core::default::Default for key_equation_engine::keyeq::Adaptive
+pub fn key_equation_engine::keyeq::Adaptive::default() -> Self
+impl core::fmt::Debug for key_equation_engine::keyeq::Adaptive
+pub fn key_equation_engine::keyeq::Adaptive::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for key_equation_engine::keyeq::Adaptive
+impl core::marker::StructuralPartialEq for key_equation_engine::keyeq::Adaptive
+impl<F: fgf::field::FieldBuffer> key_equation_engine::keyeq::KeyEquationSolver<F> for key_equation_engine::keyeq::Adaptive
+pub fn key_equation_engine::keyeq::Adaptive::solve(&self, &[&[fgf::field::Elem<F>]], &mut key_equation_engine::keyeq::KeyEquation<F>, &mut key_equation_engine::keyeq::KeyEqScratch<F>) -> core::result::Result<(), key_equation_engine::error::DecodeError>
+impl core::marker::Freeze for key_equation_engine::keyeq::Adaptive
+impl core::marker::Send for key_equation_engine::keyeq::Adaptive
+impl core::marker::Sync for key_equation_engine::keyeq::Adaptive
+impl core::marker::Unpin for key_equation_engine::keyeq::Adaptive
+impl core::marker::UnsafeUnpin for key_equation_engine::keyeq::Adaptive
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::keyeq::Adaptive
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::keyeq::Adaptive
+pub struct key_equation_engine::keyeq::BerlekampMassey
+impl core::clone::Clone for key_equation_engine::keyeq::BerlekampMassey
+pub fn key_equation_engine::keyeq::BerlekampMassey::clone(&self) -> Self
+impl core::clone::TrivialClone for key_equation_engine::keyeq::BerlekampMassey
+impl core::cmp::Eq for key_equation_engine::keyeq::BerlekampMassey
+impl core::cmp::PartialEq for key_equation_engine::keyeq::BerlekampMassey
+pub fn key_equation_engine::keyeq::BerlekampMassey::eq(&self, &Self) -> bool
+impl core::default::Default for key_equation_engine::keyeq::BerlekampMassey
+pub fn key_equation_engine::keyeq::BerlekampMassey::default() -> Self
+impl core::fmt::Debug for key_equation_engine::keyeq::BerlekampMassey
+pub fn key_equation_engine::keyeq::BerlekampMassey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for key_equation_engine::keyeq::BerlekampMassey
+impl core::marker::StructuralPartialEq for key_equation_engine::keyeq::BerlekampMassey
+impl<F: fgf::field::FieldBuffer> key_equation_engine::keyeq::KeyEquationSolver<F> for key_equation_engine::keyeq::BerlekampMassey
+pub fn key_equation_engine::keyeq::BerlekampMassey::solve(&self, &[&[fgf::field::Elem<F>]], &mut key_equation_engine::keyeq::KeyEquation<F>, &mut key_equation_engine::keyeq::KeyEqScratch<F>) -> core::result::Result<(), key_equation_engine::error::DecodeError>
+impl core::marker::Freeze for key_equation_engine::keyeq::BerlekampMassey
+impl core::marker::Send for key_equation_engine::keyeq::BerlekampMassey
+impl core::marker::Sync for key_equation_engine::keyeq::BerlekampMassey
+impl core::marker::Unpin for key_equation_engine::keyeq::BerlekampMassey
+impl core::marker::UnsafeUnpin for key_equation_engine::keyeq::BerlekampMassey
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::keyeq::BerlekampMassey
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::keyeq::BerlekampMassey
+pub struct key_equation_engine::keyeq::Euclidean
+impl core::clone::Clone for key_equation_engine::keyeq::Euclidean
+pub fn key_equation_engine::keyeq::Euclidean::clone(&self) -> Self
+impl core::clone::TrivialClone for key_equation_engine::keyeq::Euclidean
+impl core::cmp::Eq for key_equation_engine::keyeq::Euclidean
+impl core::cmp::PartialEq for key_equation_engine::keyeq::Euclidean
+pub fn key_equation_engine::keyeq::Euclidean::eq(&self, &Self) -> bool
+impl core::default::Default for key_equation_engine::keyeq::Euclidean
+pub fn key_equation_engine::keyeq::Euclidean::default() -> Self
+impl core::fmt::Debug for key_equation_engine::keyeq::Euclidean
+pub fn key_equation_engine::keyeq::Euclidean::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for key_equation_engine::keyeq::Euclidean
+impl core::marker::StructuralPartialEq for key_equation_engine::keyeq::Euclidean
+impl<F: fgf::field::FieldBuffer> key_equation_engine::keyeq::KeyEquationSolver<F> for key_equation_engine::keyeq::Euclidean
+pub fn key_equation_engine::keyeq::Euclidean::solve(&self, &[&[fgf::field::Elem<F>]], &mut key_equation_engine::keyeq::KeyEquation<F>, &mut key_equation_engine::keyeq::KeyEqScratch<F>) -> core::result::Result<(), key_equation_engine::error::DecodeError>
+impl core::marker::Freeze for key_equation_engine::keyeq::Euclidean
+impl core::marker::Send for key_equation_engine::keyeq::Euclidean
+impl core::marker::Sync for key_equation_engine::keyeq::Euclidean
+impl core::marker::Unpin for key_equation_engine::keyeq::Euclidean
+impl core::marker::UnsafeUnpin for key_equation_engine::keyeq::Euclidean
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::keyeq::Euclidean
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::keyeq::Euclidean
+pub struct key_equation_engine::keyeq::KeyEqScratch<F: fgf::field::FieldBuffer>
+impl<F: fgf::field::FieldBuffer> key_equation_engine::keyeq::KeyEqScratch<F>
+pub fn key_equation_engine::keyeq::KeyEqScratch<F>::with_capacity(usize) -> core::result::Result<Self, key_equation_engine::error::ConfigError>
+impl<F: core::fmt::Debug + fgf::field::FieldBuffer> core::fmt::Debug for key_equation_engine::keyeq::KeyEqScratch<F>
+pub fn key_equation_engine::keyeq::KeyEqScratch<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F> core::marker::Freeze for key_equation_engine::keyeq::KeyEqScratch<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Freeze + core::marker::Freeze, BmScratch<F>: core::marker::Freeze, poly_ring::poly::gcd::EeaScratch<F>: core::marker::Freeze, poly_ring::poly::gcd::TruncatedEea<F>: core::marker::Freeze
+impl<F> core::marker::Send for key_equation_engine::keyeq::KeyEqScratch<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Send + core::marker::Send, BmScratch<F>: core::marker::Send, poly_ring::poly::gcd::EeaScratch<F>: core::marker::Send, poly_ring::poly::gcd::TruncatedEea<F>: core::marker::Send
+impl<F> core::marker::Sync for key_equation_engine::keyeq::KeyEqScratch<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Sync + core::marker::Sync, BmScratch<F>: core::marker::Sync, poly_ring::poly::gcd::EeaScratch<F>: core::marker::Sync, poly_ring::poly::gcd::TruncatedEea<F>: core::marker::Sync
+impl<F> core::marker::Unpin for key_equation_engine::keyeq::KeyEqScratch<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Unpin + core::marker::Unpin, BmScratch<F>: core::marker::Unpin, poly_ring::poly::gcd::EeaScratch<F>: core::marker::Unpin, poly_ring::poly::gcd::TruncatedEea<F>: core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for key_equation_engine::keyeq::KeyEqScratch<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin, BmScratch<F>: core::marker::UnsafeUnpin, poly_ring::poly::gcd::EeaScratch<F>: core::marker::UnsafeUnpin, poly_ring::poly::gcd::TruncatedEea<F>: core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::keyeq::KeyEqScratch<F> where poly_ring::poly::dense::Polynomial<F>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe, BmScratch<F>: core::panic::unwind_safe::RefUnwindSafe, poly_ring::poly::gcd::EeaScratch<F>: core::panic::unwind_safe::RefUnwindSafe, poly_ring::poly::gcd::TruncatedEea<F>: core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::keyeq::KeyEqScratch<F> where poly_ring::poly::dense::Polynomial<F>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe, BmScratch<F>: core::panic::unwind_safe::UnwindSafe, poly_ring::poly::gcd::EeaScratch<F>: core::panic::unwind_safe::UnwindSafe, poly_ring::poly::gcd::TruncatedEea<F>: core::panic::unwind_safe::UnwindSafe
+pub struct key_equation_engine::keyeq::KeyEquation<F: fgf::field::FieldBuffer>
+impl<F: fgf::field::FieldBuffer> key_equation_engine::keyeq::KeyEquation<F>
+pub fn key_equation_engine::keyeq::KeyEquation<F>::evaluator(&self) -> &poly_ring::poly::dense::Polynomial<F>
+pub fn key_equation_engine::keyeq::KeyEquation<F>::locator(&self) -> &poly_ring::poly::dense::Polynomial<F>
+pub fn key_equation_engine::keyeq::KeyEquation<F>::locator_degree(&self) -> usize
+pub fn key_equation_engine::keyeq::KeyEquation<F>::with_capacity(usize) -> core::result::Result<Self, key_equation_engine::error::ConfigError>
+impl<F: core::fmt::Debug + fgf::field::FieldBuffer> core::fmt::Debug for key_equation_engine::keyeq::KeyEquation<F>
+pub fn key_equation_engine::keyeq::KeyEquation<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F> core::marker::Freeze for key_equation_engine::keyeq::KeyEquation<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Freeze + core::marker::Freeze
+impl<F> core::marker::Send for key_equation_engine::keyeq::KeyEquation<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Send + core::marker::Send
+impl<F> core::marker::Sync for key_equation_engine::keyeq::KeyEquation<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Sync + core::marker::Sync
+impl<F> core::marker::Unpin for key_equation_engine::keyeq::KeyEquation<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Unpin + core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for key_equation_engine::keyeq::KeyEquation<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::keyeq::KeyEquation<F> where poly_ring::poly::dense::Polynomial<F>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::keyeq::KeyEquation<F> where poly_ring::poly::dense::Polynomial<F>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe
+pub trait key_equation_engine::keyeq::KeyEquationSolver<F: fgf::field::FieldBuffer>: key_equation_engine::keyeq::sealed::Sealed
+pub fn key_equation_engine::keyeq::KeyEquationSolver::solve(&self, &[&[fgf::field::Elem<F>]], &mut key_equation_engine::keyeq::KeyEquation<F>, &mut key_equation_engine::keyeq::KeyEqScratch<F>) -> core::result::Result<(), key_equation_engine::error::DecodeError>
+impl<F: fgf::field::FieldBuffer> key_equation_engine::keyeq::KeyEquationSolver<F> for key_equation_engine::keyeq::Adaptive
+pub fn key_equation_engine::keyeq::Adaptive::solve(&self, &[&[fgf::field::Elem<F>]], &mut key_equation_engine::keyeq::KeyEquation<F>, &mut key_equation_engine::keyeq::KeyEqScratch<F>) -> core::result::Result<(), key_equation_engine::error::DecodeError>
+impl<F: fgf::field::FieldBuffer> key_equation_engine::keyeq::KeyEquationSolver<F> for key_equation_engine::keyeq::BerlekampMassey
+pub fn key_equation_engine::keyeq::BerlekampMassey::solve(&self, &[&[fgf::field::Elem<F>]], &mut key_equation_engine::keyeq::KeyEquation<F>, &mut key_equation_engine::keyeq::KeyEqScratch<F>) -> core::result::Result<(), key_equation_engine::error::DecodeError>
+impl<F: fgf::field::FieldBuffer> key_equation_engine::keyeq::KeyEquationSolver<F> for key_equation_engine::keyeq::Euclidean
+pub fn key_equation_engine::keyeq::Euclidean::solve(&self, &[&[fgf::field::Elem<F>]], &mut key_equation_engine::keyeq::KeyEquation<F>, &mut key_equation_engine::keyeq::KeyEqScratch<F>) -> core::result::Result<(), key_equation_engine::error::DecodeError>
+pub mod key_equation_engine::params
+pub struct key_equation_engine::params::RsParams<F: fgf::field::FieldBuffer>
+impl<F: fgf::field::FieldBuffer> key_equation_engine::params::RsParams<F>
+pub fn key_equation_engine::params::RsParams<F>::b(&self) -> usize
+pub fn key_equation_engine::params::RsParams<F>::correction_radius(&self) -> usize
+pub fn key_equation_engine::params::RsParams<F>::geometry(&self) -> (usize, usize, usize)
+pub fn key_equation_engine::params::RsParams<F>::k(&self) -> usize
+pub fn key_equation_engine::params::RsParams<F>::n(&self) -> usize
+pub fn key_equation_engine::params::RsParams<F>::new(usize, usize, usize) -> Self
+pub fn key_equation_engine::params::RsParams<F>::redundancy(&self) -> usize
+pub fn key_equation_engine::params::RsParams<F>::syndrome_count(&self) -> usize
+impl<F: core::clone::Clone + fgf::field::FieldBuffer> core::clone::Clone for key_equation_engine::params::RsParams<F>
+pub fn key_equation_engine::params::RsParams<F>::clone(&self) -> Self
+impl<F: core::cmp::Eq + fgf::field::FieldBuffer> core::cmp::Eq for key_equation_engine::params::RsParams<F>
+pub fn key_equation_engine::params::RsParams<F>::assert_fields_are_eq(&self)
+impl<F: core::cmp::PartialEq + fgf::field::FieldBuffer> core::cmp::PartialEq for key_equation_engine::params::RsParams<F>
+pub fn key_equation_engine::params::RsParams<F>::eq(&self, &Self) -> bool
+impl<F: core::cmp::PartialEq + fgf::field::FieldBuffer> core::marker::StructuralPartialEq for key_equation_engine::params::RsParams<F>
+impl<F: core::marker::Copy + fgf::field::FieldBuffer> core::marker::Copy for key_equation_engine::params::RsParams<F>
+impl<F: fgf::field::FieldBuffer> core::fmt::Debug for key_equation_engine::params::RsParams<F>
+pub fn key_equation_engine::params::RsParams<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F> core::marker::Freeze for key_equation_engine::params::RsParams<F> where core::marker::PhantomData<F>: core::marker::Freeze
+impl<F> core::marker::Send for key_equation_engine::params::RsParams<F> where core::marker::PhantomData<F>: core::marker::Send
+impl<F> core::marker::Sync for key_equation_engine::params::RsParams<F> where core::marker::PhantomData<F>: core::marker::Sync
+impl<F> core::marker::Unpin for key_equation_engine::params::RsParams<F> where core::marker::PhantomData<F>: core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for key_equation_engine::params::RsParams<F> where core::marker::PhantomData<F>: core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::params::RsParams<F> where core::marker::PhantomData<F>: core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::params::RsParams<F> where core::marker::PhantomData<F>: core::panic::unwind_safe::UnwindSafe
+pub mod key_equation_engine::reconstruct
+pub struct key_equation_engine::reconstruct::Reconstruction<F: fgf::field::FieldBuffer>
+pub key_equation_engine::reconstruct::Reconstruction::denominator: poly_ring::poly::dense::Polynomial<F>
+pub key_equation_engine::reconstruct::Reconstruction::numerator: poly_ring::poly::dense::Polynomial<F>
+impl<F: core::clone::Clone + fgf::field::FieldBuffer> core::clone::Clone for key_equation_engine::reconstruct::Reconstruction<F>
+pub fn key_equation_engine::reconstruct::Reconstruction<F>::clone(&self) -> Self
+impl<F: core::cmp::Eq + fgf::field::FieldBuffer> core::cmp::Eq for key_equation_engine::reconstruct::Reconstruction<F>
+pub fn key_equation_engine::reconstruct::Reconstruction<F>::assert_fields_are_eq(&self)
+impl<F: core::cmp::PartialEq + fgf::field::FieldBuffer> core::cmp::PartialEq for key_equation_engine::reconstruct::Reconstruction<F>
+pub fn key_equation_engine::reconstruct::Reconstruction<F>::eq(&self, &Self) -> bool
+impl<F: core::cmp::PartialEq + fgf::field::FieldBuffer> core::marker::StructuralPartialEq for key_equation_engine::reconstruct::Reconstruction<F>
+impl<F: core::fmt::Debug + fgf::field::FieldBuffer> core::fmt::Debug for key_equation_engine::reconstruct::Reconstruction<F>
+pub fn key_equation_engine::reconstruct::Reconstruction<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F> core::marker::Freeze for key_equation_engine::reconstruct::Reconstruction<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Freeze + core::marker::Freeze
+impl<F> core::marker::Send for key_equation_engine::reconstruct::Reconstruction<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Send + core::marker::Send
+impl<F> core::marker::Sync for key_equation_engine::reconstruct::Reconstruction<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Sync + core::marker::Sync
+impl<F> core::marker::Unpin for key_equation_engine::reconstruct::Reconstruction<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::Unpin + core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for key_equation_engine::reconstruct::Reconstruction<F> where poly_ring::poly::dense::Polynomial<F>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::reconstruct::Reconstruction<F> where poly_ring::poly::dense::Polynomial<F>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::reconstruct::Reconstruction<F> where poly_ring::poly::dense::Polynomial<F>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe
+pub fn key_equation_engine::reconstruct::reconstruct<F: fgf::field::FieldBuffer>(&poly_ring::poly::dense::Polynomial<F>, &poly_ring::poly::dense::Polynomial<F>, usize, usize) -> core::result::Result<key_equation_engine::reconstruct::Reconstruction<F>, key_equation_engine::error::ReconstructionError>
+pub mod key_equation_engine::syndrome
+pub fn key_equation_engine::syndrome::syndromes<F: fgf::field::FieldBuffer + fgf::field::HasGenerator>(&key_equation_engine::params::RsParams<F>, &[u8]) -> core::result::Result<alloc::vec::Vec<fgf::field::Elem<F>>, key_equation_engine::error::DecodeError>
+# external re-exports

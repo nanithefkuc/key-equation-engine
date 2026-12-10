@@ -5,13 +5,15 @@ re-measurement of this file is a regression with a green test suite. Doc
 comments in the source state the decision and the mechanism and point here;
 numbers live in this file and nowhere else.
 
-Hardware: Intel Core Ultra 7 258V (x86-64, AVX2/GFNI). rustc 1.93.0
-(254b59607 2026-01-19). `fgf` rev `d0e331ce`, `univariate` rev `487997ed`,
-backend detected on host. Command line for every table below:
+## Environment
 
-```sh
-cargo bench --features internals --bench decode -- --warm-up-time 0.4 --measurement-time 1.2
-```
+| Setting | Value |
+| --- | --- |
+| CPU | Intel Core Ultra 7 258V (x86-64, AVX2/GFNI) |
+| Rust | 1.93.0 (254b59607 2026-01-19) |
+| Dependencies | `fgf` rev `d0e331ce`, `univariate` rev `487997ed` |
+| `fgf` backend | detected on host |
+| Bench target | `decode` (requires the `internals` feature) |
 
 Baselines are deliberately not committed. Measurement hygiene for change
 reviews: interleave `base, new, base, new, …` (`--save-baseline before` /
@@ -76,3 +78,21 @@ GF(2^16), full-radius error patterns, warmed scratch:
 The end-to-end numbers include both miscorrection guards (root count,
 re-encode to zero syndromes) — the certificate checks are part of the
 decoded budget, not an optional extra.
+
+## Competitors
+
+None. The `decode` target measures this crate's own stages and solver
+crossovers; no external decoder is a dev-dependency.
+
+## Reproduction
+
+From the crate root on a compute node, under `etale-bench` (exclusive
+benchmark lock, `ETALE_CORE` set to the isolated core ID):
+
+```sh
+taskset -c "$ETALE_CORE" cargo bench --features internals --bench decode -- \
+    --warm-up-time 0.4 --measurement-time 1.2
+```
+
+`just bench save` / `just bench compare` wrap the same target with a pinned
+`before` Criterion baseline.

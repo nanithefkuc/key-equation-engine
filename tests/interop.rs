@@ -11,9 +11,11 @@
 
 mod common;
 
-use fgf::field::Elem;
-use fgf::{Gf8B, Gf16};
-use syndrome_engine::{Decoder, Euclidean, RsParams, syndromes};
+use common::{Gf8B, Gf16};
+use key_equation_engine::decoder::Decoder;
+use key_equation_engine::keyeq::Euclidean;
+use key_equation_engine::params::RsParams;
+use key_equation_engine::syndrome::syndromes;
 
 const GF8_15_9_1_SENT: [u8; 15] = [
     0x69, 0x68, 0x67, 0xD7, 0x83, 0xE3, 0xB2, 0x07, 0xA4, 0xCF, 0xFD, 0x29, 0x93, 0x4A, 0x04,
@@ -55,7 +57,7 @@ const GF8_17_8_3_MAGNITUDES: [u8; 4] = [0x44, 0x43, 0x16, 0x2D];
 
 #[test]
 fn gf8_narrow_sense_fixture_decodes() {
-    let params = RsParams::<Gf8B>::new(15, 9, 1).expect("params");
+    let params = RsParams::<Gf8B>::new(15, 9, 1);
     let decoder = Decoder::new(params, Euclidean);
     let mut scratch = decoder.scratch().expect("scratch");
 
@@ -77,7 +79,7 @@ fn gf8_narrow_sense_fixture_decodes() {
 
 #[test]
 fn gf16_narrow_sense_fixture_decodes() {
-    let params = RsParams::<Gf16>::new(40, 28, 1).expect("params");
+    let params = RsParams::<Gf16>::new(40, 28, 1);
     let decoder = Decoder::new(params, Euclidean);
     let mut scratch = decoder.scratch().expect("scratch");
     let mut word = GF16_40_28_1_RECEIVED;
@@ -94,7 +96,7 @@ fn gf16_narrow_sense_fixture_decodes() {
 fn offset_three_odd_redundancy_fixture_decodes() {
     // b = 3 with odd redundancy: the consecutive-root offset is part of the
     // frozen convention, not an afterthought.
-    let params = RsParams::<Gf8B>::new(17, 8, 3).expect("params");
+    let params = RsParams::<Gf8B>::new(17, 8, 3);
     let decoder = Decoder::new(params, Euclidean);
     let mut scratch = decoder.scratch().expect("scratch");
     let mut word = GF8_17_8_3_RECEIVED;
@@ -111,21 +113,21 @@ fn offset_three_odd_redundancy_fixture_decodes() {
 fn fixture_words_are_codewords() {
     // The sent vectors themselves must be zero-syndrome codewords under the
     // frozen convention; otherwise the fixtures pin nothing.
-    let params = RsParams::<Gf8B>::new(15, 9, 1).expect("params");
+    let params = RsParams::<Gf8B>::new(15, 9, 1);
     assert!(
         syndromes(&params, &GF8_15_9_1_SENT)
             .expect("syndromes")
             .iter()
             .all(|value| value.is_zero())
     );
-    let params = RsParams::<Gf16>::new(40, 28, 1).expect("params");
+    let params = RsParams::<Gf16>::new(40, 28, 1);
     assert!(
         syndromes(&params, &GF16_40_28_1_SENT)
             .expect("syndromes")
             .iter()
             .all(|value| value.is_zero())
     );
-    let params = RsParams::<Gf8B>::new(17, 8, 3).expect("params");
+    let params = RsParams::<Gf8B>::new(17, 8, 3);
     assert!(
         syndromes(&params, &GF8_17_8_3_SENT)
             .expect("syndromes")
@@ -150,7 +152,7 @@ const GF8_21_13_1_MIXED_MAGNITUDES: [u8; 5] = [0xA6, 0x48, 0xF7, 0x7D, 0xBA];
 fn mixed_errors_and_erasures_fixture_decodes() {
     // Freezes the Forney-syndrome convention: 2 errors + 3 erasures at
     // 2ν + ρ = 7 = d - 1, one unit inside the budget.
-    let params = RsParams::<Gf8B>::new(21, 13, 1).expect("params");
+    let params = RsParams::<Gf8B>::new(21, 13, 1);
     let decoder = Decoder::new(params, Euclidean);
     let mut scratch = decoder.scratch().expect("scratch");
     let mut word = GF8_21_13_1_MIXED_RECEIVED;

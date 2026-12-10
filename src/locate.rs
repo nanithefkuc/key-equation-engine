@@ -8,26 +8,29 @@
 //! ascending order.
 //!
 //! The arithmetic is `poly-ring`'s multipoint evaluation over the frozen
-//! position-point set. A whole-field scan through `poly_ring::chien_roots`
+//! position-point set. A whole-field scan through `poly_ring::roots`
 //! would visit `|F|` elements — neither the decoder's `n`-position domain
-//! nor an affordable pass at `Gf32`/`Gf64` — so the position scan composes
-//! the same primitive the syndrome pass uses.
+//! nor an affordable pass at `GF(2^32)`/`GF(2^64)` — so the position scan
+//! composes the same primitive the syndrome pass uses.
 
 use alloc::vec::Vec;
 
-use fgf::field::{Elem, Field};
-use fgf::kernel::FieldKernels;
-use poly_ring::{MultipointScratch, Polynomial, evaluate_multipoint_into};
+use fgf::{Elem, FieldBuffer, FieldElem as _, HasGenerator};
+use poly_ring::eval::{MultipointScratch, evaluate_multipoint_into};
+use poly_ring::poly::Polynomial;
 
 use crate::error::DecodeError;
 use crate::params::RsParams;
 
 /// Write the position points `α^{-0}, α^{-1}, …, α^{-(n-1)}` into `points`,
 /// stepping by `α^{-1}` from one.
-pub fn position_points_into<F: FieldKernels>(params: &RsParams<F>, points: &mut Vec<F::Elem>) {
+pub fn position_points_into<F: FieldBuffer + HasGenerator>(
+    params: &RsParams<F>,
+    points: &mut Vec<Elem<F>>,
+) {
     points.clear();
-    let step = <F as Field>::GENERATOR.inv();
-    let mut point = F::Elem::ONE;
+    let step = Elem::<F>::GENERATOR.inv();
+    let mut point = Elem::<F>::ONE;
     for _ in 0..params.n() {
         points.push(point);
         point = point.mul(step);
@@ -41,15 +44,15 @@ pub fn position_points_into<F: FieldKernels>(params: &RsParams<F>, points: &mut 
 ///
 /// Returns [`DecodeError::AllocationFailed`] when the evaluation cannot
 /// reserve a buffer.
-pub fn locate_into<F: FieldKernels>(
+pub fn locate_into<F: FieldBuffer + HasGenerator>(
     locator: &Polynomial<F>,
-    position_points: &[F::Elem],
+    position_points: &[Elem<F>],
     eval: &mut MultipointScratch<F>,
-    values: &mut Vec<F::Elem>,
+    values: &mut Vec<Elem<F>>,
     positions: &mut Vec<usize>,
 ) -> Result<(), DecodeError> {
     positions.clear();
-    evaluate_multipoint_into(locator, position_points, eval, values)?;
+    evaluate_multipoint_into(values, locator, position_points, eval)?;
     positions.extend(
         values
             .iter()

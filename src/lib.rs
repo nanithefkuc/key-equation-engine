@@ -1,9 +1,9 @@
 //! Bounded-distance RS / BCH decoding via the key equation.
 //!
-//! > `syndrome-engine` is a decoder, not a codec and not a polynomial ring.
-//! > Field arithmetic and byte-buffer vector primitives come from `fgf` —
-//! > never re-implement them here. Polynomial evaluation, division, gcd,
-//! > extended-Euclid, formal derivative, and root-finding come from
+//! > `key-equation-engine` is a decoder, not a codec and not a polynomial
+//! > ring. Field arithmetic and byte-buffer vector primitives come from
+//! > `fgf` — never re-implement them here. Polynomial evaluation, division,
+//! > gcd, extended-Euclid, formal derivative, and root-finding come from
 //! > `poly-ring` — never re-host them here. Pure-erasure decoding, wire
 //! > formats, shard ownership, code-parameter selection, and soft-decision
 //! > reliability processing belong to consumers. This crate receives a
@@ -13,7 +13,7 @@
 //!
 //! Given a received word `R` of a Reed–Solomon-style code with `n - k`
 //! consecutive roots `α^{b}, …, α^{b+n-k-1}` (primitive element `α =
-//! F::GENERATOR`, first consecutive root offset `b`), the engine runs the
+//! Elem::GENERATOR`, first consecutive root offset `b`), the engine runs the
 //! classical bounded-distance pipeline:
 //!
 //! 1. **Syndromes** `S_j = R(α^{b+j})` — one multipoint evaluation of the
@@ -27,13 +27,38 @@
 //!    locators `α^{-p}` of every code position `p`; the vanishing positions
 //!    are the errors.
 //! 4. **Forney** — each magnitude is one evaluation-and-division:
-//!    `e_p = X_p^{1-b}·Ω(X_p^{-1}) / Λ'(X_p^{-1})` with a Montgomery batch
-//!    inversion of the denominators.
+//!    `e_p = −X_p^{1-b}·Ω(X_p^{-1}) / Λ'(X_p^{-1})` with a Montgomery batch
+//!    inversion of the denominators. The leading minus is exact in every
+//!    characteristic; in characteristic two it is the identity, and the
+//!    reported magnitude is the value the channel added.
 //!
+//! Every field pass is `fgf`'s and every polynomial pass is `poly-ring`'s.
+//! The single exception is Berlekamp–Massey, which synthesizes an LFSR over
+//! a scalar *syndrome sequence* — a decoder concept, not a polynomial.
 //!
-//! `fgf`'s and every polynomial pass is `poly-ring`'s. The single exception
-//! is Berlekamp–Massey, which synthesizes an LFSR over a scalar *syndrome
-//! sequence* — a decoder concept, not a polynomial.
+//! # Rational reconstruction
+//!
+//! [`reconstruct::reconstruct`] is the evaluation-domain key equation for arbitrary
+//! (non-cyclic) codes: given a modulus `M` whose support is a distinct point
+//! set, an interpolant `R`, and the dimension `k`, it returns the error
+//! locator `E` and evaluator `N` of the rational form `N/E ≡ R` that a
+//! bounded-distance word admits, as an owned [`reconstruct::Reconstruction`] pair. The
+//! exact division to the message polynomial and the GRS scaling belong to
+//! the codec that supplies the plan.
+//!
+//! # Module map
+//!
+//! Each stable exported item has one canonical path through one of six facade
+//! modules; there are no root re-exports.
+//!
+//! | Module | Contents |
+//! | --- | --- |
+//! | [`params`] | [`params::RsParams`] code geometry and syndrome convention |
+//! | [`decoder`] | [`decoder::Decoder`], [`decoder::DecodeScratch`], [`decoder::DecodeOutcome`] |
+//! | [`keyeq`] | [`keyeq::KeyEquation`], [`keyeq::KeyEqScratch`], [`keyeq::KeyEquationSolver`], [`keyeq::Adaptive`], [`keyeq::BerlekampMassey`], [`keyeq::Euclidean`] |
+//! | [`syndrome`] | [`syndrome::syndromes`] convenience evaluation |
+//! | [`reconstruct`] | [`reconstruct::reconstruct`], [`reconstruct::Reconstruction`] |
+//! | [`error`] | [`error::ConfigError`], [`error::DecodeError`], [`error::ReconstructionError`] |
 //!
 //! # Determinism
 //!
@@ -49,40 +74,27 @@
 //! | --- | --- |
 //! | default (`std`, `simd`) | full engine over `fgf`'s dispatched kernels |
 //! | `--no-default-features` | `no_std` core engine, scalar field arithmetic |
-//! | `parallel` | off-by-default placeholder for block-axis parallelism |
 //! | `internals` | unstable benchmarking surface, no compatibility promise |
 
+#![cfg_attr(doctest, doc = include_str!("../README.md"))]
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
-#![warn(missing_docs)]
+#![warn(missing_docs, missing_debug_implementations)]
 #![warn(clippy::pedantic)]
 
 extern crate alloc;
 
 mod cost;
-mod decoder;
 mod erasure;
-mod error;
 mod forney;
-mod keyeq;
 mod locate;
-mod params;
-mod syndrome;
 
-pub use cost::{Adaptive, BM_EUCLIDEAN_CROSSOVER, SolverBackend, SolverCostKey, select_solver};
-pub use decoder::{DecodeOutcome, DecodeScratch, Decoder};
-pub use error::{ConfigError, DecodeError};
-pub use keyeq::{BerlekampMassey, Euclidean, KeyEqScratch, KeyEquation, KeyEquationSolver};
-pub use params::RsParams;
-pub use syndrome::syndromes;
+pub mod decoder;
+pub mod error;
+pub mod keyeq;
+pub mod params;
+pub mod reconstruct;
+pub mod syndrome;
 
-/// The crate's unstable surface for benchmarks and downstream
-/// experimentation, gated on the `internals` feature. Nothing here is a
-/// compatibility promise.
 #[cfg(feature = "internals")]
-pub mod stages {
-    pub use crate::erasure::{locator_into, modified_into};
-    pub use crate::forney::batch_invert_into;
-    pub use crate::locate::{locate_into, position_points_into};
-    pub use crate::syndrome::compute_into;
-}
+pub mod internals;
