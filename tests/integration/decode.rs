@@ -3,7 +3,7 @@
 //! evaluator, totality at and beyond the sphere, and the geometry errors.
 //! Binary and odd-characteristic fields both carry real corrections.
 
-mod common;
+use crate::common;
 
 use common::{Gf8B, Gf16, Gf32, Gf64, Mersenne31};
 use fgf::{Elem, FieldBuffer, FieldElem as _, HasGenerator};

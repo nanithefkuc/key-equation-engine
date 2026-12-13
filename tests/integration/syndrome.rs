@@ -1,7 +1,7 @@
 //! Syndrome computation: the zero-syndrome certificate, the independent
 //! Horner oracle, linearity, and geometry rejection.
 
-mod common;
+use crate::common;
 
 use common::{Gf8B, Gf16, Gf32, Gf64, Mersenne31};
 use fgf::{FieldBuffer, FieldElem as _, HasGenerator};

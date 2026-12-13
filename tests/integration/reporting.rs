@@ -2,7 +2,7 @@
 //! carry their diagnostic fields, upstream allocation failures keep their
 //! context, and the stage functions agree with the public facade.
 
-mod common;
+use crate::common;
 
 use common::Gf8B;
 use key_equation_engine::error::{ConfigError, DecodeError, ReconstructionError};

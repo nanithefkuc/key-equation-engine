@@ -5,7 +5,7 @@
 //! contract: exact division to the message and re-evaluation against the
 //! received word.
 
-mod common;
+use crate::common;
 
 use common::{Gf8B, Mersenne31};
 use fgf::{Elem, FieldBuffer, FieldElem as _};

@@ -9,7 +9,7 @@
 //! at once: `b = 1` narrow-sense, `b = 0`, and the odd-redundancy `b = 3`
 //! offset case; plus the byte-level syndrome vector of the `b = 1` word.
 
-mod common;
+use crate::common;
 
 use common::{Gf8B, Gf16};
 use key_equation_engine::decoder::Decoder;

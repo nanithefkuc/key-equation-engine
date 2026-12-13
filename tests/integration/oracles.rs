@@ -5,7 +5,7 @@
 //! production solvers. Deliberately structurally different from
 //! Berlekamp–Massey / Euclid / Forney.
 
-mod common;
+use crate::common;
 
 use common::{Gf8B, Gf16, Mersenne31, brute_force_magnitudes, gaussian_solve, pgz_locator};
 use fgf::{Elem, FieldBuffer, HasGenerator};

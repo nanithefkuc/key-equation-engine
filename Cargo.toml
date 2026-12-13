@@ -48,7 +48,7 @@ poly-ring = { version = "=2.2.0", default-features = false }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
-proptest = { version = "1", default-features = true }
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [[bench]]
 name = "decode"
@@ -58,6 +58,11 @@ required-features = ["internals"]
 [profile.bench]
 lto = "thin"
 codegen-units = 1
+
+[profile.test]
+opt-level = 1
+lto = "off"
+debug = "line-tables-only"
 
 [package.metadata.docs.rs]
 all-features = true
