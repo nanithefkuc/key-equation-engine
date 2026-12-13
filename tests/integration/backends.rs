@@ -6,7 +6,7 @@
 //! asserts the selection actually degraded to at most the requested tier
 //! (exactly, for tiers every field implements).
 
-mod common;
+use crate::common;
 
 use common::{Gf8B, Gf16};
 use fgf::{Backend, backend_for};

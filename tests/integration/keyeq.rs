@@ -3,7 +3,7 @@
 //! cofactors — plus degree bounds, the misuse/geometry errors, and the
 //! Dornstetter cross-check in binary and odd characteristic.
 
-mod common;
+use crate::common;
 
 use common::{Gf8B, Gf16, Gf32, Gf64, Mersenne31};
 use fgf::{Elem, FieldBuffer, HasGenerator};

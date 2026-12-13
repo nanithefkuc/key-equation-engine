@@ -3,7 +3,7 @@
 //! solve, typed validation failures, zero allocation across the fold, and
 //! real odd-characteristic corrections.
 
-mod common;
+use crate::common;
 
 use common::{Gf8B, Gf16, Gf32, Gf64, Mersenne31};
 use fgf::{Elem, FieldBuffer, FieldElem as _, HasGenerator};

@@ -2,7 +2,7 @@
 //! crossover, and errors-and-erasures rejections reported in the decoder's
 //! `n − k` terms rather than the solver's shortened sequence.
 
-mod common;
+use crate::common;
 
 use common::Gf16;
 use key_equation_engine::decoder::Decoder;

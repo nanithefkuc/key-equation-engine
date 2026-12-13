@@ -16,7 +16,7 @@
 //! it exactly; extending the end-to-end `ReedSolomon.decode` differential to
 //! it is a natural follow-up.
 
-mod common;
+use crate::common;
 
 use common::Gf8B;
 use fgf::Elem;
