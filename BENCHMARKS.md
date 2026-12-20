@@ -81,8 +81,23 @@ decoded budget, not an optional extra.
 
 ## Competitors
 
-None. The `decode` target measures this crate's own stages and solver
-crossovers; no external decoder is a dev-dependency.
+None. The `decode` and `curve` targets measure this crate's own stages and
+solver crossovers; no external decoder is a dev-dependency.
+
+## Algebraic-geometry curve decoding (`curve` feature)
+
+Measured on an isolated core under `etale-bench` (3 rounds, maximum reported;
+`rustc 1.100.1`, `fgf 4.5.0`, `gfm 2.2.4`, `poly-ring 2.4.0`, `funcfield`
+`v0.1.0`), warmed fixed-shape `curve::Workspace` (zero steady-state heap
+allocations):
+
+### Intel Core i7-12700K (x86-64, Golden Cove, `v3_gfni_crypto`) / Intel Core i5-1135G7 (x86-64, Willow Cove, `v4x`)
+
+| benchmark | code & pattern | time (max of 3 rounds, Golden Cove / Willow Cove) |
+| --- | --- | ---: |
+| `curve/hermitian_gf16_eval/n64_t16` | Hermitian GF(16) primal $C_L(D, 24 P_\infty)$, $n = 64$, $\tau = 16$ errors | 387 µs / 831 µs |
+| `curve/hermitian_gf16_diff_syndromes/n64_t9` | Hermitian GF(16) dual $C_\Omega(D, 36 P_\infty)$, $n = 64$, $\tau = 9$ (syndrome-only) | 85.6 µs / 181 µs |
+| `curve/rational_gf256_erasure/n32_e4_t6` | Rational GF(256) primal $C_L(D, 15 P_\infty)$, $n = 32$, $\rho = 4$ erasures + $\tau = 6$ errors | 7.83 µs / 15.3 µs |
 
 ## Reproduction
 
@@ -91,6 +106,8 @@ benchmark lock, `ETALE_CORE` set to the isolated core ID):
 
 ```sh
 taskset -c "$ETALE_CORE" cargo bench --features internals --bench decode -- \
+    --warm-up-time 0.4 --measurement-time 1.2
+taskset -c "$ETALE_CORE" cargo bench --features curve --bench curve -- \
     --warm-up-time 0.4 --measurement-time 1.2
 ```
 

@@ -22,38 +22,53 @@ include = [
 
 [features]
 default = ["std", "simd"]
-std = ["fgf/std", "poly-ring/std"]
+std = ["fgf/std", "poly-ring/std", "funcfield?/std", "gfm?/std"]
 # simd implies std, as in fgf, gfm, and poly-ring: fgf's backend cache is a
 # LazyLock, and a simd-without-std combination would compile and silently run
 # scalar.
-simd = ["std", "fgf/simd", "poly-ring/simd"]
-simd512 = ["simd", "fgf/simd512"]
+simd = ["std", "fgf/simd", "poly-ring/simd", "funcfield?/simd", "gfm?/simd"]
+simd512 = ["simd", "fgf/simd512", "poly-ring/simd512", "funcfield?/simd512", "gfm?/simd512"]
+# General algebraic-geometry curve decoding via Error-Correcting Pairs (ECP)
+# and Skorobogatov-Vladut filtration over `funcfield` and `gfm`.
+curve = ["dep:funcfield", "dep:gfm"]
 # key-equation-engine's own unstable surface, for benchmarks and downstream
 # experimentation. Not a compatibility promise. Distinct from fgf's and
 # poly-ring's `internals`, which this crate deliberately does not take.
 internals = []
 
 [dependencies]
-# Field arithmetic and packed-buffer vector kernels, pinned to the exact
-# registry release `poly-ring` itself resolves: one `fgf` copy in the tree.
+# Field arithmetic and packed-buffer vector kernels. SemVer caret floors keep
+# ecosystem consumers unified on one compatible `fgf` release.
 # Allocation supplies the public batch-inversion workspace helpers.
-fgf = { version = "=4.4.0", default-features = false, features = ["alloc"] }
+fgf = { version = "4.5.0", default-features = false, features = ["alloc"] }
 # Every polynomial operation: syndrome evaluation, the truncated-EEA
 # key-equation primitive, rational reconstruction, Chien search, Hasse/formal
 # derivatives. Bare (`default-features = false`) so the `fft` composition and
-# with it `butterfly-fft` never enter this crate's dependency tree. `poly-ring`
-# carries `gfm` transitively (GF(2) elimination for its root surface); that is
-# upstream's business — this crate never touches it.
-poly-ring = { version = "=2.2.0", default-features = false }
+# with it `butterfly-fft` never enter this crate's dependency tree.
+poly-ring = { version = "2.4.0", default-features = false }
+# Dense finite-field linear algebra, enabled only behind `curve` for ECP
+# locator kernel extraction and error-value solves.
+gfm = { version = "2.2.4", default-features = false, optional = true }
+# Algebraic function fields, places, divisors, and Riemann-Roch spaces, enabled
+# only behind `curve`.
+funcfield = { git = "https://github.com/nanithefkuc/funcfield", tag = "v0.1.0", default-features = false, optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
+wchannel = { git = "https://github.com/nanithefkuc/wchannel", tag = "v0.2.0" }
+fengrao-engine = { git = "https://github.com/nanithefkuc/fengrao-engine", tag = "v0.1.0", default-features = false }
+order-domain = { git = "https://github.com/nanithefkuc/order-domain", tag = "v0.1.0", default-features = false }
 
 [[bench]]
 name = "decode"
 harness = false
 required-features = ["internals"]
+
+[[bench]]
+name = "curve"
+harness = false
+required-features = ["curve"]
 
 [profile.bench]
 lto = "thin"

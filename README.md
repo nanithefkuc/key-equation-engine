@@ -44,12 +44,35 @@ N = E*R (mod M), E != 0, degree(E) <= t, degree(N) < k + degree(E).
 
 The caller supplies a degree-m square-free support polynomial M and a degree-<m received interpolant R, with `1 <= k <= m` and `2t <= m-k`. Support validity belongs to the caller's immutable plan; the engine does not factor M. The returned owned numerator/denominator pair is normalized with monic E. A zero constant term of E is allowed, so support and errors at zero work without reciprocal-locator tricks. The engine composes the polynomial crate's stopped EEA and checks its degree bounds. If a degree-<k polynomial differs at at most t support points, the ratio recovers it. Exact division, GRS scaling and final original-word distance checks remain consumer responsibilities. The denominator is not promised to be the minimal error locator.
 
+## Algebraic-geometry curve decoding (`curve` feature)
+
+Enabling the optional `curve` feature exposes [`key_equation_engine::curve`], a
+unified direct-kernel Error-Correcting Pairs (ECP) and Skorobogatov–Vlăduţ
+bounded-distance decoder for arbitrary primal evaluation codes `C_L(D, G)` and
+dual differential codes `C_Ω(D, G)` across `funcfield`'s `RationalField`,
+`SimpleExtension`, and `RecursiveTower` presentations in every characteristic.
+
+- **Constructors:** `curve::Decoder::evaluation`, `curve::Decoder::differential`,
+  and explicit-locator variants `evaluation_with_locators` /
+  `differential_with_locators` (zero differentials constructed on construction
+  or decode; automatic local trivialization when all rational places lie in `D`).
+- **Guarantees:** Recovers pure erasures up to `d* - 1`, guarantees 100%
+  recovery inside `certified_radius(erasures)` at the optimal prepared level,
+  and runs a bounded deterministic sweep accepting verified unique Goppa-ball
+  solutions (`2τ + ρ < d*` and `H_C e = σ`). Warmed `curve::Workspace` paths
+  perform zero steady-state heap allocations across binary and odd-characteristic
+  fields.
+- **When to choose `fengrao-engine`:** For one-point order-domain AG codes where
+  maximum bounded-distance decoding up to `⌊(d_FR - 1) / 2⌋` via majority voting
+  is desired, prefer `fengrao-engine`; `curve` targets arbitrary multipoint and
+  recursive-tower codes and serves as an independent algebraic oracle.
+
 ## Failure and allocation policy
 
-Parameter, length, index and workspace-geometry misuse panic with context. Undecodable valid-shaped data and fallible reservation failures return typed errors. `RsParams::new` returns the validated parameter value directly. The warmed BM pipeline has dedicated allocation tests; Euclidean and arbitrary-evaluation reconstruction use allocating polynomial primitives and make no allocation-free promise.
+Parameter, length, index and workspace-geometry misuse panic with context. Undecodable valid-shaped data and fallible reservation failures return typed errors. `RsParams::new` returns the validated parameter value directly. Warmed BM and warmed `curve::Workspace` paths have dedicated allocation tests in `tests/zero_alloc.rs`; Euclidean and arbitrary-evaluation reconstruction use allocating polynomial primitives and make no allocation-free promise.
 
 ## Features and dependencies
 
-Default `std` and `simd` forward to the lower owners. No-default-features provides `no_std` plus allocation and scalar arithmetic. `internals` is visibility-only, not a compatibility promise. There is no placeholder parallel feature. Direct runtime dependencies are exactly `fgf =4.4.0` and `poly-ring =2.2.0`; the polynomial crate owns its legitimate transitive matrix dependency. The engine neither reimplements matrix solving nor directly depends on matrix or FFT crates.
+Default `std` and `simd` forward to the lower owners (`simd512` opts into AVX-512 kernels). No-default-features provides `no_std` plus allocation and scalar arithmetic. Default and `--no-default-features` direct runtime dependencies are strictly `fgf` and `poly-ring` with SemVer caret floors; the genus-0 scalar engine remains matrix- and FFT-free. Enabling `curve` adds optional `funcfield` and `gfm` solely for AG curve ECP decoding. `internals` is visibility-only, not a compatibility promise. There is no placeholder parallel feature.
 
-Edition 2024, MSRV 1.93, MIT. Coupled/interleaved, curve and error-correcting-pair engines remain outside this initial implementation.
+Edition 2024, MSRV 1.93, MIT. Coupled/interleaved key equations and curve Welch–Berlekamp reconstruction remain outside this release.

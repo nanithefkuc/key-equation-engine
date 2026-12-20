@@ -48,8 +48,8 @@
 //!
 //! # Module map
 //!
-//! Each stable exported item has one canonical path through one of six facade
-//! modules; there are no root re-exports.
+//! Each stable exported item has one canonical path through its facade module;
+//! there are no root re-exports.
 //!
 //! | Module | Contents |
 //! | --- | --- |
@@ -59,6 +59,7 @@
 //! | [`syndrome`] | [`syndrome::syndromes`] convenience evaluation |
 //! | [`reconstruct`] | [`reconstruct::reconstruct`], [`reconstruct::Reconstruction`] |
 //! | [`error`] | [`error::ConfigError`], [`error::DecodeError`], [`error::ReconstructionError`] |
+//! | `curve` *(feature `curve`)* | Algebraic-geometry ECP/SV curve decoder (`Decoder`, `Workspace`, `Limits`, `Certificate`, `DecodeOutcome`, `DecodeReport`, `Error`) |
 //!
 //! # Determinism
 //!
@@ -72,11 +73,13 @@
 //!
 //! | Feature | Effect |
 //! | --- | --- |
-//! | default (`std`, `simd`) | full engine over `fgf`'s dispatched kernels |
+//! | default (`std`, `simd`) | full genus-0 engine over `fgf`'s dispatched kernels |
 //! | `--no-default-features` | `no_std` core engine, scalar field arithmetic |
+//! | `curve` | algebraic-geometry curve ECP/SV bounded-distance decoder over `funcfield` and `gfm` |
 //! | `internals` | unstable benchmarking surface, no compatibility promise |
 
 #![cfg_attr(doctest, doc = include_str!("../README.md"))]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
@@ -89,6 +92,9 @@ mod erasure;
 mod forney;
 mod locate;
 
+#[cfg(feature = "curve")]
+#[cfg_attr(docsrs, doc(cfg(feature = "curve")))]
+pub mod curve;
 pub mod decoder;
 pub mod error;
 pub mod keyeq;

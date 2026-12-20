@@ -5,6 +5,8 @@ mod common;
 
 mod backends;
 mod budget;
+#[cfg(feature = "curve")]
+mod curve;
 mod decode;
 mod erasure;
 mod foreign;

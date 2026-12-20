@@ -1,4 +1,190 @@
 pub mod key_equation_engine
+pub mod key_equation_engine::curve
+#[non_exhaustive] pub enum key_equation_engine::curve::Error
+pub key_equation_engine::curve::Error::DecodingFailed
+pub key_equation_engine::curve::Error::GeometryOverflow
+pub key_equation_engine::curve::Error::GeometryOverflow::resource: &'static str
+pub key_equation_engine::curve::Error::InvalidCurveGeometry
+pub key_equation_engine::curve::Error::InvalidCurveGeometry::reason: &'static str
+pub key_equation_engine::curve::Error::ReserveFailed
+pub key_equation_engine::curve::Error::ReserveFailed::bytes: usize
+pub key_equation_engine::curve::Error::ResourceLimit
+pub key_equation_engine::curve::Error::ResourceLimit::limit: usize
+pub key_equation_engine::curve::Error::ResourceLimit::required: usize
+pub key_equation_engine::curve::Error::ResourceLimit::resource: &'static str
+pub key_equation_engine::curve::Error::TooManyErasures
+pub key_equation_engine::curve::Error::TooManyErasures::count: usize
+pub key_equation_engine::curve::Error::TooManyErasures::max_erasures: usize
+impl core::clone::Clone for key_equation_engine::curve::Error
+pub fn key_equation_engine::curve::Error::clone(&self) -> Self
+impl core::cmp::Eq for key_equation_engine::curve::Error
+pub fn key_equation_engine::curve::Error::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for key_equation_engine::curve::Error
+pub fn key_equation_engine::curve::Error::eq(&self, &Self) -> bool
+impl core::error::Error for key_equation_engine::curve::Error
+impl core::fmt::Debug for key_equation_engine::curve::Error
+pub fn key_equation_engine::curve::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for key_equation_engine::curve::Error
+pub fn key_equation_engine::curve::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for key_equation_engine::curve::Error
+impl core::marker::Freeze for key_equation_engine::curve::Error
+impl core::marker::Send for key_equation_engine::curve::Error
+impl core::marker::Sync for key_equation_engine::curve::Error
+impl core::marker::Unpin for key_equation_engine::curve::Error
+impl core::marker::UnsafeUnpin for key_equation_engine::curve::Error
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::curve::Error
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::curve::Error
+pub struct key_equation_engine::curve::Certificate
+impl key_equation_engine::curve::Certificate
+pub const fn key_equation_engine::curve::Certificate::certified_radius(&self) -> usize
+pub const fn key_equation_engine::curve::Certificate::designed_distance(&self) -> usize
+pub const fn key_equation_engine::curve::Certificate::erasures(&self) -> usize
+pub const fn key_equation_engine::curve::Certificate::locator_degree(&self) -> core::option::Option<usize>
+pub const fn key_equation_engine::curve::Certificate::locator_dimension(&self) -> core::option::Option<usize>
+pub const fn key_equation_engine::curve::Certificate::unique_ball_radius(&self) -> usize
+impl core::clone::Clone for key_equation_engine::curve::Certificate
+pub fn key_equation_engine::curve::Certificate::clone(&self) -> Self
+impl core::clone::TrivialClone for key_equation_engine::curve::Certificate
+impl core::cmp::Eq for key_equation_engine::curve::Certificate
+pub fn key_equation_engine::curve::Certificate::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for key_equation_engine::curve::Certificate
+pub fn key_equation_engine::curve::Certificate::eq(&self, &Self) -> bool
+impl core::fmt::Debug for key_equation_engine::curve::Certificate
+pub fn key_equation_engine::curve::Certificate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for key_equation_engine::curve::Certificate
+pub fn key_equation_engine::curve::Certificate::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for key_equation_engine::curve::Certificate
+impl core::marker::StructuralPartialEq for key_equation_engine::curve::Certificate
+impl core::marker::Freeze for key_equation_engine::curve::Certificate
+impl core::marker::Send for key_equation_engine::curve::Certificate
+impl core::marker::Sync for key_equation_engine::curve::Certificate
+impl core::marker::Unpin for key_equation_engine::curve::Certificate
+impl core::marker::UnsafeUnpin for key_equation_engine::curve::Certificate
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::curve::Certificate
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::curve::Certificate
+pub struct key_equation_engine::curve::DecodeOutcome<'a, F: fgf::field::FieldBuffer>
+impl<'a, F: fgf::field::FieldBuffer> key_equation_engine::curve::DecodeOutcome<'a, F>
+pub const fn key_equation_engine::curve::DecodeOutcome<'a, F>::erasures(&self) -> usize
+pub const fn key_equation_engine::curve::DecodeOutcome<'a, F>::error_count(&self) -> usize
+pub const fn key_equation_engine::curve::DecodeOutcome<'a, F>::magnitudes(&self) -> &'a [fgf::field::Elem<F>]
+pub const fn key_equation_engine::curve::DecodeOutcome<'a, F>::positions(&self) -> &'a [usize]
+pub const fn key_equation_engine::curve::DecodeOutcome<'a, F>::report(&self) -> key_equation_engine::curve::DecodeReport
+pub const fn key_equation_engine::curve::DecodeOutcome<'a, F>::unflagged_errors(&self) -> usize
+impl<F: fgf::field::FieldBuffer> core::clone::Clone for key_equation_engine::curve::DecodeOutcome<'_, F>
+pub fn key_equation_engine::curve::DecodeOutcome<'_, F>::clone(&self) -> Self
+impl<F: fgf::field::FieldBuffer> core::cmp::Eq for key_equation_engine::curve::DecodeOutcome<'_, F>
+impl<F: fgf::field::FieldBuffer> core::cmp::PartialEq for key_equation_engine::curve::DecodeOutcome<'_, F>
+pub fn key_equation_engine::curve::DecodeOutcome<'_, F>::eq(&self, &Self) -> bool
+impl<F: fgf::field::FieldBuffer> core::fmt::Debug for key_equation_engine::curve::DecodeOutcome<'_, F>
+pub fn key_equation_engine::curve::DecodeOutcome<'_, F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F: fgf::field::FieldBuffer> core::marker::Copy for key_equation_engine::curve::DecodeOutcome<'_, F>
+impl<'a, F> core::marker::Freeze for key_equation_engine::curve::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::Freeze
+impl<'a, F> core::marker::Send for key_equation_engine::curve::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::Send
+impl<'a, F> core::marker::Sync for key_equation_engine::curve::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::Sync
+impl<'a, F> core::marker::Unpin for key_equation_engine::curve::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::Unpin
+impl<'a, F> core::marker::UnsafeUnpin for key_equation_engine::curve::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::marker::UnsafeUnpin
+impl<'a, F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::curve::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::panic::unwind_safe::RefUnwindSafe
+impl<'a, F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::curve::DecodeOutcome<'a, F> where &'a [fgf::field::Elem<F>]: core::panic::unwind_safe::UnwindSafe
+pub struct key_equation_engine::curve::DecodeReport
+impl key_equation_engine::curve::DecodeReport
+pub const fn key_equation_engine::curve::DecodeReport::erasures(&self) -> usize
+pub const fn key_equation_engine::curve::DecodeReport::error_count(&self) -> usize
+pub const fn key_equation_engine::curve::DecodeReport::unflagged_errors(&self) -> usize
+impl core::clone::Clone for key_equation_engine::curve::DecodeReport
+pub fn key_equation_engine::curve::DecodeReport::clone(&self) -> Self
+impl core::clone::TrivialClone for key_equation_engine::curve::DecodeReport
+impl core::cmp::Eq for key_equation_engine::curve::DecodeReport
+pub fn key_equation_engine::curve::DecodeReport::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for key_equation_engine::curve::DecodeReport
+pub fn key_equation_engine::curve::DecodeReport::eq(&self, &Self) -> bool
+impl core::fmt::Debug for key_equation_engine::curve::DecodeReport
+pub fn key_equation_engine::curve::DecodeReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for key_equation_engine::curve::DecodeReport
+pub fn key_equation_engine::curve::DecodeReport::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for key_equation_engine::curve::DecodeReport
+impl core::marker::StructuralPartialEq for key_equation_engine::curve::DecodeReport
+impl core::marker::Freeze for key_equation_engine::curve::DecodeReport
+impl core::marker::Send for key_equation_engine::curve::DecodeReport
+impl core::marker::Sync for key_equation_engine::curve::DecodeReport
+impl core::marker::Unpin for key_equation_engine::curve::DecodeReport
+impl core::marker::UnsafeUnpin for key_equation_engine::curve::DecodeReport
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::curve::DecodeReport
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::curve::DecodeReport
+pub struct key_equation_engine::curve::Decoder<F: fgf::field::FieldBuffer>
+impl<F: fgf::field::FieldBuffer> key_equation_engine::curve::Decoder<F>
+pub fn key_equation_engine::curve::Decoder<F>::certificate(&self, usize) -> core::option::Option<key_equation_engine::curve::Certificate>
+pub fn key_equation_engine::curve::Decoder<F>::certified_radius(&self, usize) -> core::option::Option<usize>
+pub fn key_equation_engine::curve::Decoder<F>::check_count(&self) -> usize
+pub fn key_equation_engine::curve::Decoder<F>::code_length(&self) -> usize
+pub fn key_equation_engine::curve::Decoder<F>::decode_batch_into(&self, &mut [&mut [u8]], &mut key_equation_engine::curve::Workspace<F>, &mut [core::result::Result<key_equation_engine::curve::DecodeReport, key_equation_engine::curve::Error>])
+pub fn key_equation_engine::curve::Decoder<F>::decode_batch_with_erasures_into(&self, &mut [&mut [u8]], &[&[usize]], &mut key_equation_engine::curve::Workspace<F>, &mut [core::result::Result<key_equation_engine::curve::DecodeReport, key_equation_engine::curve::Error>])
+pub fn key_equation_engine::curve::Decoder<F>::decode_into<'w>(&self, &mut [u8], &'w mut key_equation_engine::curve::Workspace<F>) -> core::result::Result<key_equation_engine::curve::DecodeOutcome<'w, F>, key_equation_engine::curve::Error>
+pub fn key_equation_engine::curve::Decoder<F>::decode_syndromes_into<'w>(&self, &[fgf::field::Elem<F>], &'w mut key_equation_engine::curve::Workspace<F>) -> core::result::Result<key_equation_engine::curve::DecodeOutcome<'w, F>, key_equation_engine::curve::Error>
+pub fn key_equation_engine::curve::Decoder<F>::decode_syndromes_with_erasures_into<'w>(&self, &[fgf::field::Elem<F>], &[usize], &'w mut key_equation_engine::curve::Workspace<F>) -> core::result::Result<key_equation_engine::curve::DecodeOutcome<'w, F>, key_equation_engine::curve::Error>
+pub fn key_equation_engine::curve::Decoder<F>::decode_with_erasures_into<'w>(&self, &mut [u8], &[usize], &'w mut key_equation_engine::curve::Workspace<F>) -> core::result::Result<key_equation_engine::curve::DecodeOutcome<'w, F>, key_equation_engine::curve::Error>
+pub fn key_equation_engine::curve::Decoder<F>::designed_distance(&self) -> usize
+pub fn key_equation_engine::curve::Decoder<F>::differential(&funcfield::field::unified::FunctionField<F>, &[funcfield::place::place::RationalPlace<F>], &funcfield::divisor::Divisor<F>, key_equation_engine::curve::Limits) -> core::result::Result<Self, key_equation_engine::curve::Error>
+pub fn key_equation_engine::curve::Decoder<F>::differential_with_locators(&funcfield::field::unified::FunctionField<F>, &[funcfield::place::place::RationalPlace<F>], &funcfield::divisor::Divisor<F>, &[funcfield::divisor::Divisor<F>], key_equation_engine::curve::Limits) -> core::result::Result<Self, key_equation_engine::curve::Error>
+pub fn key_equation_engine::curve::Decoder<F>::evaluation(&funcfield::field::unified::FunctionField<F>, &[funcfield::place::place::RationalPlace<F>], &funcfield::divisor::Divisor<F>, key_equation_engine::curve::Limits) -> core::result::Result<Self, key_equation_engine::curve::Error>
+pub fn key_equation_engine::curve::Decoder<F>::evaluation_with_locators(&funcfield::field::unified::FunctionField<F>, &[funcfield::place::place::RationalPlace<F>], &funcfield::divisor::Divisor<F>, &[funcfield::divisor::Divisor<F>], key_equation_engine::curve::Limits) -> core::result::Result<Self, key_equation_engine::curve::Error>
+pub fn key_equation_engine::curve::Decoder<F>::limits(&self) -> key_equation_engine::curve::Limits
+pub fn key_equation_engine::curve::Decoder<F>::max_erasures(&self) -> usize
+pub fn key_equation_engine::curve::Decoder<F>::syndromes_into<'w>(&self, &[u8], &'w mut key_equation_engine::curve::Workspace<F>) -> &'w [fgf::field::Elem<F>]
+pub fn key_equation_engine::curve::Decoder<F>::workspace(&self) -> core::result::Result<key_equation_engine::curve::Workspace<F>, key_equation_engine::curve::Error>
+impl<F: fgf::field::FieldBuffer> core::clone::Clone for key_equation_engine::curve::Decoder<F>
+pub fn key_equation_engine::curve::Decoder<F>::clone(&self) -> Self
+impl<F: fgf::field::FieldBuffer> core::fmt::Debug for key_equation_engine::curve::Decoder<F>
+pub fn key_equation_engine::curve::Decoder<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F> core::marker::Freeze for key_equation_engine::curve::Decoder<F> where alloc::rcs::arc::Arc<DecoderInner<F>>: core::marker::Freeze
+impl<F> core::marker::Send for key_equation_engine::curve::Decoder<F> where alloc::rcs::arc::Arc<DecoderInner<F>>: core::marker::Send
+impl<F> core::marker::Sync for key_equation_engine::curve::Decoder<F> where alloc::rcs::arc::Arc<DecoderInner<F>>: core::marker::Sync
+impl<F> core::marker::Unpin for key_equation_engine::curve::Decoder<F> where alloc::rcs::arc::Arc<DecoderInner<F>>: core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for key_equation_engine::curve::Decoder<F> where alloc::rcs::arc::Arc<DecoderInner<F>>: core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::curve::Decoder<F> where alloc::rcs::arc::Arc<DecoderInner<F>>: core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::curve::Decoder<F> where alloc::rcs::arc::Arc<DecoderInner<F>>: core::panic::unwind_safe::UnwindSafe
+pub struct key_equation_engine::curve::Limits
+impl key_equation_engine::curve::Limits
+pub const fn key_equation_engine::curve::Limits::funcfield(&self) -> funcfield::params::Limits
+pub const fn key_equation_engine::curve::Limits::max_code_length(&self) -> usize
+pub const fn key_equation_engine::curve::Limits::max_sweep_levels(&self) -> usize
+pub const fn key_equation_engine::curve::Limits::max_workspace_bytes(&self) -> usize
+pub const fn key_equation_engine::curve::Limits::new() -> Self
+pub const fn key_equation_engine::curve::Limits::with_funcfield(self, funcfield::params::Limits) -> Self
+pub const fn key_equation_engine::curve::Limits::with_max_code_length(self, usize) -> Self
+pub const fn key_equation_engine::curve::Limits::with_max_sweep_levels(self, usize) -> Self
+pub const fn key_equation_engine::curve::Limits::with_max_workspace_bytes(self, usize) -> Self
+impl core::clone::Clone for key_equation_engine::curve::Limits
+pub fn key_equation_engine::curve::Limits::clone(&self) -> Self
+impl core::clone::TrivialClone for key_equation_engine::curve::Limits
+impl core::cmp::Eq for key_equation_engine::curve::Limits
+pub fn key_equation_engine::curve::Limits::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for key_equation_engine::curve::Limits
+pub fn key_equation_engine::curve::Limits::eq(&self, &Self) -> bool
+impl core::default::Default for key_equation_engine::curve::Limits
+pub fn key_equation_engine::curve::Limits::default() -> Self
+impl core::fmt::Debug for key_equation_engine::curve::Limits
+pub fn key_equation_engine::curve::Limits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for key_equation_engine::curve::Limits
+pub fn key_equation_engine::curve::Limits::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for key_equation_engine::curve::Limits
+impl core::marker::StructuralPartialEq for key_equation_engine::curve::Limits
+impl core::marker::Freeze for key_equation_engine::curve::Limits
+impl core::marker::Send for key_equation_engine::curve::Limits
+impl core::marker::Sync for key_equation_engine::curve::Limits
+impl core::marker::Unpin for key_equation_engine::curve::Limits
+impl core::marker::UnsafeUnpin for key_equation_engine::curve::Limits
+impl core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::curve::Limits
+impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::curve::Limits
+pub struct key_equation_engine::curve::Workspace<F: fgf::field::FieldBuffer>
+impl<F: fgf::field::FieldBuffer> core::fmt::Debug for key_equation_engine::curve::Workspace<F>
+pub fn key_equation_engine::curve::Workspace<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<F> core::marker::Freeze for key_equation_engine::curve::Workspace<F> where WorkspaceInner<F>: core::marker::Freeze
+impl<F> core::marker::Send for key_equation_engine::curve::Workspace<F> where WorkspaceInner<F>: core::marker::Send
+impl<F> core::marker::Sync for key_equation_engine::curve::Workspace<F> where WorkspaceInner<F>: core::marker::Sync
+impl<F> core::marker::Unpin for key_equation_engine::curve::Workspace<F> where WorkspaceInner<F>: core::marker::Unpin
+impl<F> core::marker::UnsafeUnpin for key_equation_engine::curve::Workspace<F> where WorkspaceInner<F>: core::marker::UnsafeUnpin
+impl<F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::curve::Workspace<F> where WorkspaceInner<F>: core::panic::unwind_safe::RefUnwindSafe
+impl<F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::curve::Workspace<F> where WorkspaceInner<F>: core::panic::unwind_safe::UnwindSafe
 pub mod key_equation_engine::decoder
 pub struct key_equation_engine::decoder::DecodeOutcome<'a, F: fgf::field::FieldBuffer>
 impl<F: fgf::field::FieldBuffer> key_equation_engine::decoder::DecodeOutcome<'_, F>
