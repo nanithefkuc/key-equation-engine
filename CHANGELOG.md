@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-21
+
 ### Added
 
 - Additive `reconstruct::reconstruct_into` for allocation-free steady-state
