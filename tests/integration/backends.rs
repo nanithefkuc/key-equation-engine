@@ -17,13 +17,8 @@ fn forced_backend_is_selected() {
         eprintln!("SKIP: SIMD_BACKEND not set; running under the detected backend");
         return;
     };
-    let expected = match requested.as_str() {
-        "v3_gfni_crypto" => Backend::V3GfniCrypto,
-        "v3" => Backend::V3,
-        "v2" => Backend::V2,
-        "scalar" => Backend::Scalar,
-        other => panic!("unknown SIMD_BACKEND tier {other}"),
-    };
+    let expected = Backend::from_name(&requested)
+        .unwrap_or_else(|| panic!("unknown SIMD_BACKEND tier {requested}"));
     for selected in [backend_for::<Gf8B>(), backend_for::<Gf16>()] {
         // Downgrade-only: the selected backend is never stronger than the
         // request; a field without kernels at the tier settles lower.

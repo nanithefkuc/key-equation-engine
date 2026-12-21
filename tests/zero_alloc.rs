@@ -242,3 +242,225 @@ fn bisect_erasure_stage() {
     });
     eprintln!("erasure steady allocs: {a}");
 }
+
+#[cfg(feature = "curve")]
+mod curve_zero_alloc {
+    use super::count_allocations;
+    use fgf::binary::Polynomial as BinaryPoly;
+    use fgf::prime::{Mersenne31, Residue};
+    use fgf::{Elem, FieldBuffer, FieldElem as _, FiniteField};
+    use funcfield::curves::{elliptic, hermitian};
+    use funcfield::divisor::Divisor;
+    use funcfield::field::RationalField;
+    use funcfield::params::Limits as FfLimits;
+    use key_equation_engine::curve::{DecodeReport, Decoder, Error, Limits};
+
+    type Gf2 = FiniteField<2, 1, Residue>;
+    type Gf4 = FiniteField<2, 4, BinaryPoly<0x13>>;
+    type Gf7 = FiniteField<7, 1, Residue>;
+
+    fn exercise_zero_alloc_on_decoder<F: FieldBuffer>(
+        dec: &Decoder<F>,
+        n: usize,
+        erased_a: &[usize],
+        erased_b: &[usize],
+        err_positions: &[usize],
+    ) {
+        let mut ws = dec.workspace().expect("workspace");
+        let zero_word = vec![0u8; n * F::BYTES];
+
+        // Prepare several distinct corrupted words with varying weights/ranks/erasures.
+        let mut w_zero = zero_word.clone();
+        let mut w_single = zero_word.clone();
+        F::encode(&mut w_single[0..F::BYTES], Elem::<F>::ONE);
+
+        let mut w_multi = zero_word.clone();
+        for (idx, &pos) in err_positions.iter().enumerate() {
+            let val = Elem::<F>::from_index(((idx % 3) + 1) as u128).unwrap_or(Elem::<F>::ONE);
+            F::encode(&mut w_multi[pos * F::BYTES..(pos + 1) * F::BYTES], val);
+        }
+
+        let mut w_pure_er = zero_word.clone();
+        for &pos in erased_a {
+            F::encode(
+                &mut w_pure_er[pos * F::BYTES..(pos + 1) * F::BYTES],
+                Elem::<F>::ONE,
+            );
+        }
+
+        let mut w_mixed = zero_word.clone();
+        for &pos in erased_b {
+            F::encode(
+                &mut w_mixed[pos * F::BYTES..(pos + 1) * F::BYTES],
+                Elem::<F>::ONE,
+            );
+        }
+        if let Some(&ep) = err_positions.iter().find(|p| !erased_b.contains(p)) {
+            F::encode(
+                &mut w_mixed[ep * F::BYTES..(ep + 1) * F::BYTES],
+                Elem::<F>::ONE,
+            );
+        }
+
+        // Precompute syndromes outside allocation measurement.
+        let syn_multi = dec.syndromes_into(&w_multi, &mut ws).to_vec();
+        let syn_mixed = dec.syndromes_into(&w_mixed, &mut ws).to_vec();
+
+        // Out-of-radius failing word (fails through sweep without allocating).
+        let mut w_fail = zero_word.clone();
+        let fail_count = dec.designed_distance().min(n);
+        for pos in 0..fail_count {
+            F::encode(
+                &mut w_fail[pos * F::BYTES..(pos + 1) * F::BYTES],
+                Elem::<F>::ONE,
+            );
+        }
+        let mut w_batch0 = w_single.clone();
+        let mut w_batch1 = w_mixed.clone();
+        let mut batch_outs = [const { Err(Error::DecodingFailed) }; 2];
+        let mut batch_er_outs = [const { Err(Error::DecodingFailed) }; 2];
+
+        // Measure EVERY steady-state path immediately on a freshly constructed workspace
+        // (NO warm-up decode required: Workspace::new pre-warms SolveScratch!).
+        let allocs = count_allocations(|| {
+            let s = dec.syndromes_into(&w_multi, &mut ws);
+            assert_eq!(s.len(), dec.check_count());
+
+            let o0 = dec.decode_into(&mut w_zero, &mut ws).expect("0-err");
+            assert_eq!(o0.error_count(), 0);
+
+            let o1 = dec.decode_into(&mut w_single, &mut ws).expect("1-err");
+            assert_eq!(o1.error_count(), 1);
+
+            let om = dec.decode_into(&mut w_multi, &mut ws).expect("multi-err");
+            assert_eq!(om.error_count(), err_positions.len());
+
+            let oe = dec
+                .decode_with_erasures_into(&mut w_pure_er, erased_a, &mut ws)
+                .expect("pure-er");
+            assert_eq!(oe.unflagged_errors(), 0);
+
+            let omix = dec
+                .decode_with_erasures_into(&mut w_mixed, erased_b, &mut ws)
+                .expect("mixed");
+            assert_eq!(omix.erasures(), erased_b.len());
+
+            let os = dec
+                .decode_syndromes_into(&syn_multi, &mut ws)
+                .expect("syn multi");
+            assert_eq!(os.error_count(), err_positions.len());
+
+            let osm = dec
+                .decode_syndromes_with_erasures_into(&syn_mixed, erased_b, &mut ws)
+                .expect("syn mixed");
+            assert_eq!(osm.erasures(), erased_b.len());
+
+            // Failing decode path (triggers fallback sweep) must also allocate 0 bytes!
+            let _ = dec.decode_into(&mut w_fail, &mut ws);
+
+            // Batch decodes (word + erasures).
+            {
+                let mut words: [&mut [u8]; 2] = [&mut w_batch0, &mut w_batch1];
+                dec.decode_batch_into(&mut words, &mut ws, &mut batch_outs);
+            }
+            let _ = DecodeReport::error_count;
+            {
+                let mut words: [&mut [u8]; 2] = [&mut w_batch0, &mut w_batch1];
+                dec.decode_batch_with_erasures_into(
+                    &mut words,
+                    &[erased_a, erased_b],
+                    &mut ws,
+                    &mut batch_er_outs,
+                );
+            }
+        });
+        assert_eq!(
+            allocs, 0,
+            "curve steady-state decode paths must perform ZERO heap allocations"
+        );
+    }
+
+    #[test]
+    fn curve_steady_state_zero_alloc_binary_and_odd_characteristic() {
+        let ff_lim = FfLimits::default();
+
+        // 1. Binary field: Hermitian GF(16) primal evaluation & dual differential.
+        let h16 = hermitian::<Gf4>(ff_lim).expect("Hermitian GF(16)");
+        let ff16 = h16.field();
+        let inf16 = h16.distinguished_pole().expect("P_inf").clone();
+        let places16: Vec<_> = ff16
+            .rational_places(ff_lim)
+            .expect("places16")
+            .into_iter()
+            .filter(|p| p != &inf16)
+            .collect();
+        let g16_p = Divisor::from_place(inf16.as_place().clone(), 30);
+        let dec16_p =
+            Decoder::evaluation(ff16, &places16, &g16_p, Limits::default()).expect("H16 primal");
+        exercise_zero_alloc_on_decoder(&dec16_p, places16.len(), &[1, 5, 9], &[2, 7], &[3, 14, 40]);
+
+        let g16_d = Divisor::from_place(inf16.as_place().clone(), 36);
+        let dec16_d =
+            Decoder::differential(ff16, &places16, &g16_d, Limits::default()).expect("H16 dual");
+        exercise_zero_alloc_on_decoder(
+            &dec16_d,
+            places16.len(),
+            &[0, 4, 8],
+            &[3, 11],
+            &[6, 20, 50],
+        );
+
+        // 2. Binary local trivialization (A = P_0 ∈ D): Elliptic GF(2) all 5 rational places.
+        let e2 = elliptic::<Gf2>(
+            Elem::<Gf2>::ZERO,
+            Elem::<Gf2>::ZERO,
+            Elem::<Gf2>::ONE,
+            Elem::<Gf2>::ONE,
+            Elem::<Gf2>::ZERO,
+            ff_lim,
+        )
+        .expect("E2");
+        let ff2 = e2.field();
+        let rat2 = ff2.rational_places(ff_lim).expect("rat2");
+        let q4 = ff2.places_of_degree(4, ff_lim).expect("deg4")[0].clone();
+        let dec2 =
+            Decoder::differential(ff2, &rat2, &Divisor::from_place(q4, 1), Limits::default())
+                .expect("E2 dual R1");
+        exercise_zero_alloc_on_decoder(&dec2, rat2.len(), &[0, 2], &[4], &[1]);
+
+        // 3. Odd characteristic prime field GF(7) (elliptic curve y^2 = x^3 + 3, 13 rat places).
+        let three = Elem::<Gf7>::from_index(3).unwrap();
+        let e7 = elliptic::<Gf7>(
+            Elem::<Gf7>::ZERO,
+            Elem::<Gf7>::ZERO,
+            Elem::<Gf7>::ZERO,
+            Elem::<Gf7>::ZERO,
+            three,
+            ff_lim,
+        )
+        .expect("E7");
+        let ff7 = e7.field();
+        let inf7 = e7.distinguished_pole().expect("inf7").clone();
+        let places7: Vec<_> = ff7
+            .rational_places(ff_lim)
+            .expect("rat7")
+            .into_iter()
+            .filter(|p| p != &inf7)
+            .collect();
+        let g7 = Divisor::from_place(inf7.into_place(), 2);
+        let dec7 = Decoder::evaluation(ff7, &places7, &g7, Limits::default()).expect("E7 primal");
+        exercise_zero_alloc_on_decoder(&dec7, places7.len(), &[0, 2], &[1], &[3]);
+
+        // 4. Odd characteristic 31-bit prime field Mersenne31 (multi-byte lanes).
+        let rfm = RationalField::<Mersenne31>::new().expect("P^1 M31");
+        let ffm = rfm.as_function_field();
+        let infm = rfm.infinite_place();
+        let placesm: Vec<_> = (0u128..12)
+            .map(|i| rfm.finite_place(Elem::<Mersenne31>::from_index(i).unwrap()))
+            .collect::<Result<_, _>>()
+            .expect("placesm");
+        let gm = Divisor::from_place(infm.into_place(), 4);
+        let decm = Decoder::evaluation(&ffm, &placesm, &gm, Limits::default()).expect("M31 primal");
+        exercise_zero_alloc_on_decoder(&decm, placesm.len(), &[0, 3, 6], &[2, 8], &[1, 5, 10]);
+    }
+}

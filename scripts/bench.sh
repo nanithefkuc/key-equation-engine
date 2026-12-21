@@ -14,9 +14,9 @@ Modes:
   save [name] [args...]       Save a Criterion baseline (`before`) for a bench target
   compare [name] [args...]    Compare against the saved Criterion baseline (`before`)
 
-Bench target: `decode` (requires the `internals` feature; `--all-features` enables it). Benchmarks must run
-under etale-bench on a compute node, pinned to ETALE_CORE, and never across
-sessions. See BENCHMARKS.md.
+Bench targets: `decode` (requires `internals`) and `curve` (requires `curve`);
+`--all-features` enables both. Benchmarks must run under etale-bench on a
+compute node, pinned to ETALE_CORE, and never across sessions. See BENCHMARKS.md.
 EOF
         ;;
     save|compare)

@@ -63,7 +63,9 @@ validate CHECK="all" *ARGS:
         lint)
             cargo fmt --all --check
             cargo clippy --all-targets --all-features -- -D warnings
+            cargo clippy --all-targets --features curve -- -D warnings
             cargo clippy --all-targets -- -D warnings
+            cargo clippy --all-targets --no-default-features --features curve -- -D warnings
             cargo clippy --all-targets --no-default-features -- -D warnings
             ;;
         doc)
@@ -77,7 +79,9 @@ validate CHECK="all" *ARGS:
             ;;
         features)
             cargo test --no-default-features
+            cargo test --no-default-features --features curve
             cargo test
+            cargo test --features curve
             cargo test --all-features
             ;;
         miri)
@@ -97,7 +101,9 @@ validate CHECK="all" *ARGS:
             ;;
         cross)
             cargo build --target aarch64-unknown-linux-gnu --no-default-features
+            cargo build --target aarch64-unknown-linux-gnu --no-default-features --features curve
             cargo build --target wasm32-unknown-unknown --no-default-features
+            cargo build --target wasm32-unknown-unknown --no-default-features --features curve
             ;;
         package)
             scripts/checks.sh package
@@ -112,7 +118,9 @@ validate CHECK="all" *ARGS:
             just validate msrv
             just validate cross
             just validate doc-stable
-            just validate package
+            # `package` is omitted while optional `funcfield` is git-tagged
+            # (registry packaging resumes once `order-domain` and `funcfield`
+            # are published to crates.io).
             just validate api
             ;;
         *)

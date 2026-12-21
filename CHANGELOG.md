@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Optional `curve` feature exposing `key_equation_engine::curve` (`Decoder`,
+  `Workspace`, `Limits`, `Certificate`, `DecodeOutcome`, `DecodeReport`,
+  `Error`): unified direct-kernel Error-Correcting Pairs (ECP) and
+  Skorobogatov–Vlăduţ bounded-distance decoding for arbitrary primal `C_L(D, G)`
+  and dual `C_Ω(D, G)` algebraic-geometry codes with mixed errors, erasures,
+  local trivialization when `A = P_0 ∈ D`, precomputed syndrome product tensors,
+  and zero steady-state heap allocations across binary and odd-characteristic
+  fields.
+- Criterion benchmark target `curve` (`required-features = ["curve"]`).
+
+### Changed
+
+- Replaced exact `=` dependency pins on `fgf` and `poly-ring` with published
+  SemVer caret floors (`fgf = "4.5.0"`, `poly-ring = "2.4.0"`), and forwarded
+  `std`/`simd`/`simd512` cleanly across optional `curve` dependencies (`gfm`,
+  `funcfield`).
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

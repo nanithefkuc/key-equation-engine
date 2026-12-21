@@ -94,6 +94,11 @@ jobs:
           cargo tree --depth 1 -e normal --no-default-features --prefix none --format '{p}' \
             | tail -n +2 | awk '{print $1}' | sort > deps-core.txt
           diff <(printf '%s\n' fgf poly-ring) deps-core.txt
+      - name: curve feature carries exactly fgf, funcfield, gfm, and poly-ring
+        run: |
+          cargo tree --depth 1 -e normal --features curve --prefix none --format '{p}' \
+            | tail -n +2 | awk '{print $1}' | sort > deps-curve.txt
+          diff <(printf '%s\n' fgf funcfield gfm poly-ring) deps-curve.txt
 
   backends:
     name: forced backend panel
@@ -149,7 +154,7 @@ jobs:
         if: matrix.shard != 'native'
         run: |
           if SIMD_BACKEND=${{ matrix.shard }} KEY_EQUATION_ENGINE_REQUIRE_TIER=${{ matrix.shard }} \
-            just test --test backend -- --nocapture; then
+            just test --locked --test backend -- --nocapture; then
             echo "need_sde=false" >> "$GITHUB_OUTPUT"
             echo "tier ${{ matrix.shard }} executes natively on this runner; skipping Intel SDE"
           else
@@ -178,7 +183,7 @@ jobs:
         if: matrix.shard != 'native' && steps.probe.outputs.need_sde == 'true'
         run: >
           SIMD_BACKEND=${{ matrix.shard }} KEY_EQUATION_ENGINE_REQUIRE_TIER=${{ matrix.shard }}
-          just test --test backend -- --nocapture
+          just test --locked --test backend -- --nocapture
       - run: just _cover-shard ${{ matrix.shard }}
       - uses: actions/upload-artifact@v4
         with:
