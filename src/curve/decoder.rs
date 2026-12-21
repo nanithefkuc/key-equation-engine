@@ -14,7 +14,7 @@ use crate::curve::outcome::{Certificate, DecodeOutcome, DecodeReport};
 use crate::curve::params::Limits;
 use crate::curve::solve::{
     WorkspaceInner, apply_correction_and_canonicalize, decode_syndromes_core, extract_syndromes,
-    validate_erasures_panic,
+    load_syndromes, validate_erasures_panic,
 };
 
 /// Pre-allocated, fixed-shape decode workspace for [`Decoder`].
@@ -473,8 +473,7 @@ impl<F: FieldBuffer> Decoder<F> {
         workspace.inner.erased_sorted.extend_from_slice(erased);
         workspace.inner.erased_sorted.sort_unstable();
 
-        workspace.inner.syndromes.clear();
-        workspace.inner.syndromes.extend_from_slice(syndromes);
+        load_syndromes(syndromes, &mut workspace.inner);
         let report = decode_syndromes_core(&self.inner, &mut workspace.inner)?;
 
         Ok(DecodeOutcome::new(

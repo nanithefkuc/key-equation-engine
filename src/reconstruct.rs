@@ -22,16 +22,20 @@
 //! actual error positions.
 //!
 //! The engine owns the decision and the bounds: it composes
-//! `poly_ring::poly::truncated_eea(M, R, k + t)`, uses its cofactor identity
+//! `poly_ring::poly::truncated_eea_right(M, R, k + t)` (omitting the unused
+//! left cofactor), uses its cofactor identity
 //! and validates the admissibility bounds, normalizes
 //! `E` to monic by its *leading* coefficient (so `E(0) = 0` is a legal
 //! locator), and scales `N` identically. Mis-shaped geometry is a
 //! precondition panic; undecodable data is [`ReconstructionError`].
 
-use fgf::{FieldBuffer, FieldElem as _};
-use poly_ring::poly::{Polynomial, truncated_eea};
+use fgf::{Elem, FieldBuffer, FieldElem as _};
+use poly_ring::poly::{
+    Polynomial, TruncatedEeaRight, truncated_eea_right, truncated_eea_right_into,
+};
 
 use crate::error::ReconstructionError;
+use crate::keyeq::KeyEqScratch;
 
 /// The solved reconstruction: numerator `N` and denominator `E` of the
 /// rational form the key equation admits.
@@ -85,29 +89,7 @@ pub fn reconstruct<F: FieldBuffer>(
     dimension: usize,
     max_errors: usize,
 ) -> Result<Reconstruction<F>, ReconstructionError> {
-    let Some(m) = modulus.degree() else {
-        panic!("reconstruct: modulus must have positive degree, got the zero polynomial");
-    };
-    assert!(
-        m != 0,
-        "reconstruct: modulus degree must be positive, got {m}"
-    );
-    assert!(
-        dimension != 0,
-        "reconstruct: dimension must be at least 1, got {dimension}"
-    );
-    assert!(
-        dimension <= m,
-        "reconstruct: dimension {dimension} exceeds the modulus degree {m}"
-    );
-    // `2·max_errors ≤ m − dimension` without overflow on either side: the
-    // budget halves the checked difference `m − dimension`.
-    let budget = m - dimension;
-    assert!(
-        max_errors <= budget / 2,
-        "reconstruct: max_errors {max_errors} violates 2·max_errors ≤ {budget} \
-         (modulus degree {m}, dimension {dimension})"
-    );
+    let m = validate_geometry(modulus, dimension, max_errors);
 
     // `R = 0`: the zero message over the unit locator.
     if interpolant.is_zero() {
@@ -136,14 +118,129 @@ pub fn reconstruct<F: FieldBuffer>(
         return Err(ReconstructionError::Undecodable);
     }
 
-    // The stopped Euclid on `(M, R)`: its `remainder ≡ b_cofactor·R
-    // (mod M)` is the key-equation shape, so the candidate pair is the
-    // stopped remainder over the second operand's cofactor. The stop bound
-    // `k + t` is the largest numerator degree an admissible pair can need.
-    let stopped = truncated_eea(modulus, interpolant, dimension + max_errors)?;
-    let locator = stopped.b_cofactor;
-    let numerator = stopped.remainder;
+    // The stopped right-cofactor Euclid on `(M, R)`: its `remainder ≡
+    // b_cofactor·R (mod M)` is the key-equation shape, without computing the
+    // unused left cofactor. The stop bound `k + t` is the largest numerator
+    // degree an admissible pair can need.
+    let mut stopped = truncated_eea_right(modulus, interpolant, dimension + max_errors)?;
+    let scale = validate_stopped(&stopped, dimension, max_errors)?;
+    stopped.numerator_and_denominator_scale(scale);
+    Ok(Reconstruction {
+        numerator: stopped.remainder,
+        denominator: stopped.b_cofactor,
+    })
+}
 
+/// Allocation-free (when warmed) form of [`reconstruct`], writing the solved
+/// `(numerator, denominator)` pair into `out` and reusing `scratch`.
+///
+/// Same mathematical contract, geometry panics, and error classification as
+/// [`reconstruct`]. On [`ReconstructionError::Undecodable`] `out` is left
+/// untouched.
+///
+/// # Panics
+///
+/// Panics on mis-shaped geometry — identical to [`reconstruct`].
+///
+/// # Errors
+///
+/// Returns [`ReconstructionError::Undecodable`] for valid-geometry data the
+/// key equation cannot reconcile within the bounds, and
+/// [`ReconstructionError::AllocationFailed`] when an upstream polynomial buffer
+/// cannot be reserved.
+pub fn reconstruct_into<F: FieldBuffer>(
+    modulus: &Polynomial<F>,
+    interpolant: &Polynomial<F>,
+    dimension: usize,
+    max_errors: usize,
+    out: &mut Reconstruction<F>,
+    scratch: &mut KeyEqScratch<F>,
+) -> Result<(), ReconstructionError> {
+    let m = validate_geometry(modulus, dimension, max_errors);
+
+    // `R = 0`: the zero message over the unit locator.
+    if interpolant.is_zero() {
+        out.numerator.set_zero();
+        out.denominator.set_zero();
+        out.denominator.set_coefficient(0, Elem::<F>::ONE)?;
+        return Ok(());
+    }
+    let degree_r = interpolant
+        .degree()
+        .expect("nonzero interpolant has a degree");
+    assert!(
+        degree_r < m,
+        "reconstruct: interpolant degree {degree_r} is not below the modulus degree {m}"
+    );
+
+    // `t = 0`: the locator is forced to the unit, so the pair exists
+    // exactly when the interpolant is already below the dimension.
+    if max_errors == 0 {
+        if degree_r < dimension {
+            out.numerator.assign_packed(interpolant.as_packed())?;
+            out.denominator.set_zero();
+            out.denominator.set_coefficient(0, Elem::<F>::ONE)?;
+            return Ok(());
+        }
+        return Err(ReconstructionError::Undecodable);
+    }
+
+    truncated_eea_right_into(
+        modulus,
+        interpolant,
+        dimension + max_errors,
+        &mut scratch.eea,
+        &mut scratch.eea_out,
+    )?;
+    let scale = validate_stopped(&scratch.eea_out, dimension, max_errors)?;
+    out.numerator
+        .assign_packed(scratch.eea_out.remainder.as_packed())?;
+    out.denominator
+        .assign_packed(scratch.eea_out.b_cofactor.as_packed())?;
+    out.numerator.scale_assign(scale);
+    out.denominator.scale_assign(scale);
+    Ok(())
+}
+
+#[track_caller]
+fn validate_geometry<F: FieldBuffer>(
+    modulus: &Polynomial<F>,
+    dimension: usize,
+    max_errors: usize,
+) -> usize {
+    let Some(m) = modulus.degree() else {
+        panic!("reconstruct: modulus must have positive degree, got the zero polynomial");
+    };
+    assert!(
+        m != 0,
+        "reconstruct: modulus degree must be positive, got {m}"
+    );
+    assert!(
+        dimension != 0,
+        "reconstruct: dimension must be at least 1, got {dimension}"
+    );
+    assert!(
+        dimension <= m,
+        "reconstruct: dimension {dimension} exceeds the modulus degree {m}"
+    );
+    // `2·max_errors ≤ m − dimension` without overflow on either side: the
+    // budget halves the checked difference `m − dimension`.
+    let budget = m - dimension;
+    assert!(
+        max_errors <= budget / 2,
+        "reconstruct: max_errors {max_errors} violates 2·max_errors ≤ {budget} \
+         (modulus degree {m}, dimension {dimension})"
+    );
+    m
+}
+
+fn validate_stopped<F: FieldBuffer>(
+    stopped: &TruncatedEeaRight<F>,
+    dimension: usize,
+    max_errors: usize,
+) -> Result<Elem<F>, ReconstructionError> {
+    let locator = &stopped.b_cofactor;
+    let numerator = &stopped.remainder;
     // `E ≠ 0` names the contract and guards the normalization; the stopped
     // cofactor of a nonzero divisor is provably nonzero, so this reject is
     // the data-shaped reading of an unusable triple.
@@ -164,15 +261,22 @@ pub fn reconstruct<F: FieldBuffer>(
             return Err(ReconstructionError::Undecodable);
         }
     }
-
     // Monic by the leading coefficient — never the constant term, so
     // `E(0) = 0` stays a legal locator — with `N` scaled identically.
-    let scale = locator
+    Ok(locator
         .leading_coefficient()
         .expect("nonzero locator has a leading coefficient")
-        .inv();
-    Ok(Reconstruction {
-        numerator: numerator.scaled(scale),
-        denominator: locator.scaled(scale),
-    })
+        .inv())
+}
+
+trait ScalePair<F: FieldBuffer> {
+    fn numerator_and_denominator_scale(&mut self, scale: Elem<F>);
+}
+
+impl<F: FieldBuffer> ScalePair<F> for TruncatedEeaRight<F> {
+    #[inline]
+    fn numerator_and_denominator_scale(&mut self, scale: Elem<F>) {
+        self.remainder.scale_assign(scale);
+        self.b_cofactor.scale_assign(scale);
+    }
 }

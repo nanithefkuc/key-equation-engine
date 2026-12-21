@@ -376,3 +376,67 @@ fn arbitrary_interpolants_are_admissible_or_undecodable_over_both_rows() {
     arbitrary_interpolants_are_admissible_or_undecodable::<Gf8B>(0xD000);
     arbitrary_interpolants_are_admissible_or_undecodable::<Mersenne31>(0xD100);
 }
+
+#[test]
+fn reconstruct_into_matches_reconstruct_and_preserves_output_on_error() {
+    use key_equation_engine::keyeq::KeyEqScratch;
+    use key_equation_engine::reconstruct::reconstruct_into;
+
+    fn check_field<F: FieldBuffer + PartialEq>(seed: u64) {
+        let (m, k, t) = (12, 4, 2);
+        let points = support::<F>(m, true);
+        let modulus = plan_modulus::<F>(&points);
+        let mut scratch = KeyEqScratch::<F>::with_capacity(m).expect("scratch");
+        let mut out = Reconstruction {
+            numerator: Polynomial::zero(),
+            denominator: Polynomial::zero(),
+        };
+
+        // Zero interpolant.
+        let zero = Polynomial::<F>::zero();
+        reconstruct_into(&modulus, &zero, k, t, &mut out, &mut scratch).expect("zero");
+        assert_eq!(out, reconstruct(&modulus, &zero, k, t).expect("zero ref"));
+
+        // t = 0 admissible and undecodable (leaves `out` untouched).
+        let low = Polynomial::from_coefficients(&[Elem::<F>::ONE]).expect("low");
+        reconstruct_into(&modulus, &low, 2, 0, &mut out, &mut scratch).expect("t=0 ok");
+        assert_eq!(out, reconstruct(&modulus, &low, 2, 0).expect("t=0 ref"));
+        let saved = out.clone();
+        let high = Polynomial::from_coefficients(&[Elem::<F>::ONE, Elem::<F>::ONE, Elem::<F>::ONE])
+            .expect("deg 2");
+        assert_eq!(
+            reconstruct_into(&modulus, &high, 2, 0, &mut out, &mut scratch),
+            Err(ReconstructionError::Undecodable)
+        );
+        assert_eq!(out, saved, "t=0 undecodable must leave out untouched");
+
+        // Error-free, zero-locator, full-radius, and undecodable sweeps.
+        for case in 0..80u64 {
+            let mut state = seed + case;
+            let received: Vec<Elem<F>> = (0..m)
+                .map(|_| common::noise_elem::<F>(&mut state))
+                .collect();
+            let interpolant = interpolate_lagrange::<F>(&points, &received).expect("interp");
+            let expected = reconstruct(&modulus, &interpolant, k, t);
+            let before = out.clone();
+            let got = reconstruct_into(&modulus, &interpolant, k, t, &mut out, &mut scratch);
+            match (got, expected) {
+                (Ok(()), Ok(exp)) => assert_eq!(out, exp, "case {case}"),
+                (Err(g), Err(e)) => {
+                    assert_eq!(g, e, "case {case}");
+                    assert_eq!(out, before, "failed reconstruct_into must preserve out");
+                }
+                (g, e) => panic!("case {case}: mismatch {g:?} vs {e:?}"),
+            }
+        }
+
+        // Mis-shaped geometry still panics.
+        let mut out_ref = out.clone();
+        assert_panics(std::panic::AssertUnwindSafe(|| {
+            let _ = reconstruct_into(&zero, &low, 2, 1, &mut out_ref, &mut scratch);
+        }));
+    }
+
+    check_field::<Gf8B>(0xE000);
+    check_field::<Mersenne31>(0xE100);
+}

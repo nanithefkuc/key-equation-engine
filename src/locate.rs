@@ -16,7 +16,11 @@
 use alloc::vec::Vec;
 
 use fgf::{Elem, FieldBuffer, FieldElem as _, HasGenerator};
-use poly_ring::eval::{MultipointScratch, evaluate_multipoint_into};
+#[cfg(feature = "internals")]
+use poly_ring::eval::MultipointScratch;
+#[cfg(feature = "internals")]
+use poly_ring::eval::evaluate_multipoint_into;
+use poly_ring::eval::{DomainScratch, EvaluationDomain};
 use poly_ring::poly::Polynomial;
 
 use crate::error::DecodeError;
@@ -37,6 +41,32 @@ pub fn position_points_into<F: FieldBuffer + HasGenerator>(
     }
 }
 
+/// Write the positions whose locator value vanishes into `positions` using a
+/// pre-packed [`EvaluationDomain`], in ascending position order.
+///
+/// # Errors
+///
+/// Returns [`DecodeError::AllocationFailed`] when the evaluation cannot
+/// reserve a buffer.
+pub(crate) fn locate_in_domain_into<F: FieldBuffer + HasGenerator>(
+    locator: &Polynomial<F>,
+    domain: &EvaluationDomain<F>,
+    eval: &mut DomainScratch<F>,
+    values: &mut Vec<Elem<F>>,
+    positions: &mut Vec<usize>,
+) -> Result<(), DecodeError> {
+    positions.clear();
+    domain.evaluate_into(locator, eval, values)?;
+    positions.extend(
+        values
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| value.is_zero())
+            .map(|(position, _)| position),
+    );
+    Ok(())
+}
+
 /// Write the positions whose locator value vanishes into `positions`, in
 /// ascending position order.
 ///
@@ -44,6 +74,7 @@ pub fn position_points_into<F: FieldBuffer + HasGenerator>(
 ///
 /// Returns [`DecodeError::AllocationFailed`] when the evaluation cannot
 /// reserve a buffer.
+#[cfg(feature = "internals")]
 pub fn locate_into<F: FieldBuffer + HasGenerator>(
     locator: &Polynomial<F>,
     position_points: &[Elem<F>],

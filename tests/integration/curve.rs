@@ -1792,3 +1792,44 @@ fn boundary_panics_do_not_mutate_caller_outputs() {
         .is_err()
     );
 }
+
+#[test]
+fn curve_ladder_rungs_and_multi_kernel_sparse_tail() {
+    // Exercise multiple power-of-two value-solver ladder rungs (1..=8, 9..=16,
+    // 17..=32, >32) and multi-kernel nullity >= 2 sparse-tail intersection on
+    // Hermitian GF(16) (n = 64).
+    let ff_lim = FfLimits::default();
+    let curve = hermitian::<Gf16>(ff_lim).expect("Hermitian GF(16)");
+    let ff = curve.field();
+    let p_inf = curve.distinguished_pole().expect("P_inf").clone();
+    let places: Vec<_> = ff
+        .rational_places(ff_lim)
+        .expect("rational places")
+        .into_iter()
+        .filter(|p| p != &p_inf)
+        .collect();
+    let n = places.len();
+
+    let g = Divisor::from_place(p_inf.as_place().clone(), 24);
+    let dec = CurveDecoder::evaluation(ff, &places, &g, Limits::default()).expect("primal H16");
+    let sent = random_primal_codeword(ff, &places, &g, 0xCA77);
+    let mut rng = 0xCA78u64;
+
+    // Pure erasures spanning every ValueSolver rung: 5, 13, 25, 35 (d* = 40).
+    for rho in [5usize, 13, 25, 35] {
+        let erased = distinct_positions(n, rho, advance(&mut rng));
+        let mut rec = sent.clone();
+        inject::<Gf16>(&mut rec, &erased, &mut rng);
+        check_word_and_syndrome_equivalence(&dec, &sent, &rec, &erased, true);
+    }
+
+    // Explicit large locator A = 12 P_inf with a single error: dim(ker K) >= 2
+    // and common zero locus collapses well below n / 4 (exercises sparse tail).
+    let loc_big = Divisor::from_place(p_inf.as_place().clone(), 12);
+    let dec_multi =
+        CurveDecoder::evaluation_with_locators(ff, &places, &g, &[loc_big], Limits::default())
+            .expect("multi-kernel explicit locator");
+    let mut rec1 = sent.clone();
+    inject::<Gf16>(&mut rec1, &[17], &mut rng);
+    check_word_and_syndrome_equivalence(&dec_multi, &sent, &rec1, &[], true);
+}

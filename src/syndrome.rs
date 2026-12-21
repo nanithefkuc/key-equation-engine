@@ -14,7 +14,9 @@
 use alloc::vec::Vec;
 
 use fgf::{Elem, FieldBuffer, FieldElem as _, HasGenerator};
-use poly_ring::eval::{MultipointScratch, evaluate_multipoint_into};
+use poly_ring::eval::{
+    DomainScratch, EvaluationDomain, MultipointScratch, evaluate_multipoint_into,
+};
 use poly_ring::poly::Polynomial;
 
 use crate::error::DecodeError;
@@ -33,6 +35,39 @@ pub(crate) fn points_into<F: FieldBuffer + HasGenerator>(
         points.push(point);
         point = point.mul(alpha);
     }
+}
+
+/// Compute the syndromes of a packed received word into `values` using a
+/// pre-packed [`EvaluationDomain`], avoiding per-call point packing.
+///
+/// # Errors
+///
+/// Returns [`DecodeError::AllocationFailed`] for a reservation failure.
+///
+/// # Panics
+///
+/// Wrong word geometry panics before mutation.
+pub(crate) fn compute_in_domain_into<F: FieldBuffer + HasGenerator>(
+    params: &RsParams<F>,
+    received: &[u8],
+    domain: Option<&EvaluationDomain<F>>,
+    word: &mut Polynomial<F>,
+    eval: &mut DomainScratch<F>,
+    values: &mut Vec<Elem<F>>,
+) -> Result<(), DecodeError> {
+    let expected_bytes = params.n() * F::BYTES;
+    assert_eq!(
+        received.len(),
+        expected_bytes,
+        "syndromes: word byte length"
+    );
+    let Some(domain) = domain else {
+        values.clear();
+        return Ok(());
+    };
+    word.assign_packed(received)?;
+    domain.evaluate_into(word, eval, values)?;
+    Ok(())
 }
 
 /// Compute the syndromes of a packed received word into `values`.

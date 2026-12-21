@@ -27,6 +27,48 @@ use crate::error::DecodeError;
 use crate::keyeq::euclidean::validate;
 use crate::keyeq::{KeyEqScratch, KeyEquation, KeyEquationSolver};
 
+/// Short-slice threshold (in bytes) below which [`dot_product_fast`] runs an
+/// inlined scalar loop instead of dispatching into `fgf::ops::dot_product`.
+///
+/// Workaround for the `fgf 4.5.1` short-slice `gf8::dot_product` regression
+/// (`nanithefkuc/fgf#242`), where slices under 16 bytes enter SIMD setup with
+/// stack copies and store-to-load forwarding stalls.
+const DOT_SIMD_MIN_BYTES: usize = 16;
+
+/// Compute the field inner product of equal-length packed slices, using an
+/// inlined zero-skipping scalar loop for small fields without SIMD
+/// `dot_product` kernels (`F::ORDER < 256`), an inlined scalar loop below
+/// [`DOT_SIMD_MIN_BYTES`] (`nanithefkuc/fgf#242`), and an outlined call to
+/// `fgf::ops::dot_product` otherwise.
+#[inline]
+pub(crate) fn dot_product_fast<F: FieldBuffer>(a: &[u8], b: &[u8]) -> Elem<F> {
+    debug_assert_eq!(a.len(), b.len());
+    if const { F::ORDER < 256 } {
+        let mut acc = Elem::<F>::ZERO;
+        for (x, y) in a.chunks_exact(F::BYTES).zip(b.chunks_exact(F::BYTES)) {
+            let xv = F::decode(x);
+            let yv = F::decode(y);
+            if !xv.is_zero() && !yv.is_zero() {
+                acc = acc.add(xv.mul(yv));
+            }
+        }
+        acc
+    } else if a.len() < DOT_SIMD_MIN_BYTES {
+        let mut acc = Elem::<F>::ZERO;
+        for (x, y) in a.chunks_exact(F::BYTES).zip(b.chunks_exact(F::BYTES)) {
+            acc = acc.add(F::decode(x).mul(F::decode(y)));
+        }
+        acc
+    } else {
+        dot_product_simd::<F>(a, b)
+    }
+}
+
+#[inline(never)]
+fn dot_product_simd<F: FieldBuffer>(a: &[u8], b: &[u8]) -> Elem<F> {
+    ops::dot_product::<F>(a, b)
+}
+
 /// The Berlekamp–Massey key-equation backend: LFSR synthesis over the
 /// syndrome sequence, allocation-free in its steady state. This is the hot
 /// path; [`crate::keyeq::Euclidean`] is its Dornstetter cross-check.
@@ -50,7 +92,9 @@ impl<F: FieldBuffer> KeyEquationSolver<F> for BerlekampMassey {
         // so nothing allocates or reallocates: the connection polynomial
         // `connection` (index = degree, constant term always one), the
         // snapshot `previous` from before the last register-length change,
-        // and the syndrome series operand.
+        // the staging buffer `swap` for ping-pong updates without a second
+        // memcpy, and the reversed packed syndrome sequence for contiguous
+        // inner-product discrepancies.
         let capacity = scratch.bm.capacity;
         assert!(
             count <= capacity,
@@ -61,6 +105,7 @@ impl<F: FieldBuffer> KeyEquationSolver<F> for BerlekampMassey {
             connection,
             previous,
             swap,
+            rev_syndromes,
             ..
         } = &mut scratch.bm;
         let width = F::BYTES;
@@ -73,68 +118,75 @@ impl<F: FieldBuffer> KeyEquationSolver<F> for BerlekampMassey {
 
         for (r, symptom) in sequence.iter().enumerate() {
             // Discrepancy: δ = S_r + Σ_{i=1..min(L, r)} Λ_i·S_{r-i}.
+            // `rev_syndromes` holds S_{r-1}, S_{r-2}, ..., S_0 contiguously
+            // starting at `(count - r) * width`.
             let mut discrepancy = *symptom;
             let terms = length.min(r);
-            for i in 1..=terms {
-                let coeff = F::decode(&connection[i * width..(i + 1) * width]);
-                discrepancy = discrepancy.add(coeff.mul(sequence[r - i]));
+            if terms > 0 {
+                let term_bytes = terms * width;
+                let rev_start = (count - r) * width;
+                discrepancy = discrepancy.add(dot_product_fast::<F>(
+                    &connection[width..width + term_bytes],
+                    &rev_syndromes[rev_start..rev_start + term_bytes],
+                ));
             }
+            let cur_rev_off = (count - 1 - r) * width;
+            F::encode(
+                &mut rev_syndromes[cur_rev_off..cur_rev_off + width],
+                *symptom,
+            );
+
             if discrepancy.is_zero() {
                 shift += 1;
                 continue;
             }
             let factor = discrepancy.mul(last_discrepancy_inv).neg();
             let length_change = 2 * length <= r;
-            let mut swap_len = 0_usize;
-            if length_change {
-                let bytes = connection_len * width;
-                swap[..bytes].copy_from_slice(&connection[..bytes]);
-                swap_len = connection_len;
-            }
-            // Λ ← Λ − factor·x^shift·B with the factor already negated:
-            // zero the widened gap, fold the update in, then trim trailing zeros.
             let target = (shift + previous_len).min(capacity);
-            if target > connection_len {
-                connection[connection_len * width..target * width].fill(0);
-                connection_len = target;
-            }
             let dst_start = shift * width;
             let update_len = previous_len.min(capacity - shift);
             let update_bytes = update_len * width;
-            if update_bytes < 32 {
-                for j in 0..update_len {
-                    let src_off = j * width;
-                    let dst_off = dst_start + src_off;
-                    let prev_val = F::decode(&previous[src_off..src_off + width]);
-                    if !prev_val.is_zero() {
-                        let cur = F::decode(&connection[dst_off..dst_off + width]);
-                        F::encode(
-                            &mut connection[dst_off..dst_off + width],
-                            cur.add(factor.mul(prev_val)),
-                        );
-                    }
+
+            if length_change {
+                // Stage the update into `swap`, leaving `connection` intact so
+                // it becomes `previous` via O(1) slice swaps (one copy instead
+                // of two).
+                let old_bytes = connection_len * width;
+                swap[..old_bytes].copy_from_slice(&connection[..old_bytes]);
+                let mut new_len = connection_len;
+                if target > new_len {
+                    swap[new_len * width..target * width].fill(0);
+                    new_len = target;
                 }
-            } else {
-                ops::mul_add::<F>(
-                    &mut connection[dst_start..dst_start + update_bytes],
+                apply_scaled_shifted_update::<F>(
+                    &mut swap[dst_start..dst_start + update_bytes],
                     factor,
                     &previous[..update_bytes],
+                    update_len,
                 );
-            }
-            while connection_len > 1
-                && F::decode(&connection[(connection_len - 1) * width..connection_len * width])
-                    .is_zero()
-            {
-                connection_len -= 1;
-            }
-            if length_change {
-                let bytes = swap_len * width;
-                previous[..bytes].copy_from_slice(&swap[..bytes]);
-                previous_len = swap_len;
+                new_len = trim_trailing_zeros::<F>(&swap[..new_len * width], new_len);
+                core::mem::swap(previous, connection);
+                previous_len = connection_len;
+                core::mem::swap(connection, swap);
+                connection_len = new_len;
                 last_discrepancy_inv = discrepancy.inv();
                 length = r + 1 - length;
                 shift = 1;
             } else {
+                // Λ ← Λ − factor·x^shift·B with the factor already negated:
+                // zero the widened gap, fold the update in, then trim trailing zeros.
+                if target > connection_len {
+                    connection[connection_len * width..target * width].fill(0);
+                    connection_len = target;
+                }
+                apply_scaled_shifted_update::<F>(
+                    &mut connection[dst_start..dst_start + update_bytes],
+                    factor,
+                    &previous[..update_bytes],
+                    update_len,
+                );
+                connection_len =
+                    trim_trailing_zeros::<F>(&connection[..connection_len * width], connection_len);
                 shift += 1;
             }
             if connection_len <= length {
@@ -152,6 +204,37 @@ impl<F: FieldBuffer> KeyEquationSolver<F> for BerlekampMassey {
     }
 }
 
+#[inline]
+fn trim_trailing_zeros<F: FieldBuffer>(buf: &[u8], mut len: usize) -> usize {
+    let width = F::BYTES;
+    while len > 1 && F::decode(&buf[(len - 1) * width..len * width]).is_zero() {
+        len -= 1;
+    }
+    len
+}
+
+#[inline]
+fn apply_scaled_shifted_update<F: FieldBuffer>(
+    dst: &mut [u8],
+    factor: Elem<F>,
+    previous: &[u8],
+    update_len: usize,
+) {
+    let width = F::BYTES;
+    if previous.len() < 32 {
+        for j in 0..update_len {
+            let off = j * width;
+            let prev_val = F::decode(&previous[off..off + width]);
+            if !prev_val.is_zero() {
+                let cur = F::decode(&dst[off..off + width]);
+                F::encode(&mut dst[off..off + width], cur.add(factor.mul(prev_val)));
+            }
+        }
+    } else {
+        ops::mul_add::<F>(dst, factor, previous);
+    }
+}
+
 /// Caller-owned Berlekamp–Massey registers in packed `fgf` byte lanes,
 /// pre-reserved once and reused by explicit lengths.
 #[derive(Debug)]
@@ -159,6 +242,7 @@ pub struct BmScratch<F: FieldBuffer> {
     connection: Vec<u8>,
     previous: Vec<u8>,
     swap: Vec<u8>,
+    rev_syndromes: Vec<u8>,
     capacity: usize,
     field: core::marker::PhantomData<F>,
 }
@@ -196,6 +280,7 @@ impl<F: FieldBuffer> BmScratch<F> {
             connection: reserve("berlekamp-massey connection register")?,
             previous: reserve("berlekamp-massey snapshot register")?,
             swap: reserve("berlekamp-massey swap register")?,
+            rev_syndromes: reserve("berlekamp-massey reversed syndrome buffer")?,
             capacity: slots,
             field: core::marker::PhantomData,
         })

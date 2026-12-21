@@ -52,6 +52,7 @@ use crate::error::DecodeError;
 pub(crate) struct ForneyTables<'a, F: FieldBuffer> {
     pub(crate) locators: &'a [Elem<F>],
     pub(crate) position_points: &'a [Elem<F>],
+    pub(crate) position_points_sq: &'a [Elem<F>],
     pub(crate) offset_locators: &'a [Elem<F>],
 }
 
@@ -96,8 +97,8 @@ pub(crate) fn magnitudes_into<F: FieldBuffer + HasGenerator>(
             .derivative_poly
             .assign_coefficients(&scratch.derivative_coeffs)?;
         scratch.batch.clear();
-        for &point in &scratch.points {
-            scratch.batch.push(point.mul(point));
+        for &position in positions {
+            scratch.batch.push(tables.position_points_sq[position]);
         }
         evaluate_multipoint_into(
             &mut scratch.denominators,

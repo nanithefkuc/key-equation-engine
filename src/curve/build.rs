@@ -41,8 +41,8 @@ pub(crate) struct LevelMeta {
 pub(crate) struct SeparateLevel<F: FieldBuffer> {
     pub(crate) meta: LevelMeta,
     pub(crate) u_mat: Matrix<F>,
-    /// Product tensor `γ_{b, a, k}` (`dim_v * dim_u * check_count`).
-    pub(crate) gamma: Vec<Elem<F>>,
+    /// Packed product tensor `γ_{b, a, k}` (`dim_v * dim_u * check_count * F::BYTES`).
+    pub(crate) gamma: Vec<u8>,
 }
 
 /// Prepared ECP level tables: either nested shared-prefix storage (`A ∉ D`) or
@@ -53,7 +53,7 @@ pub(crate) enum LevelStore<F: FieldBuffer> {
         u_all: Matrix<F>,
         levels: Vec<LevelMeta>,
         gamma_row_starts: Vec<usize>,
-        gamma_data: Vec<Elem<F>>,
+        gamma_data: Vec<u8>,
     },
     Separate {
         levels: Vec<SeparateLevel<F>>,
@@ -86,20 +86,22 @@ impl<F: FieldBuffer> LevelStore<F> {
     }
 
     #[inline]
-    pub(crate) fn gamma_slice(&self, idx: usize, b: usize, a: usize, m: usize) -> &[Elem<F>] {
+    pub(crate) fn gamma_row_slice(&self, idx: usize, b: usize, dim_u: usize, m: usize) -> &[u8] {
+        let row_bytes = m * F::BYTES;
         match self {
             Self::Nested {
                 gamma_row_starts,
                 gamma_data,
                 ..
             } => {
-                let start = (gamma_row_starts[b] + a) * m;
-                &gamma_data[start..start + m]
+                let start = gamma_row_starts[b] * row_bytes;
+                &gamma_data[start..start + dim_u * row_bytes]
             }
             Self::Separate { levels } => {
                 let lvl = &levels[idx];
-                let start = (b * lvl.meta.dim_u + a) * m;
-                &lvl.gamma[start..start + m]
+                debug_assert_eq!(lvl.meta.dim_u, dim_u);
+                let start = b * dim_u * row_bytes;
+                &lvl.gamma[start..start + dim_u * row_bytes]
             }
         }
     }
@@ -1391,7 +1393,7 @@ fn compute_nested_gamma<F: FieldBuffer>(
     m: usize,
     budget: &mut usize,
     limits: Limits,
-) -> Result<(Vec<usize>, Vec<Elem<F>>), Error> {
+) -> Result<(Vec<usize>, Vec<u8>), Error> {
     let max_dim_v = levels.iter().map(|l| l.dim_v).max().unwrap_or(0);
     if max_dim_v == 0 {
         return Ok((Vec::new(), Vec::new()));
@@ -1414,9 +1416,10 @@ fn compute_nested_gamma<F: FieldBuffer>(
     }
 
     let total_elems = checked_mul(total_pairs, m, "gamma element count")?;
+    let total_bytes = checked_mul(total_elems, F::BYTES, "gamma byte count")?;
     charge_bytes(
         budget,
-        vec_bytes::<Elem<F>>(total_elems, "nested gamma table")?,
+        vec_bytes::<u8>(total_bytes, "nested gamma table")?,
         "nested gamma table",
         limits,
     )?;
@@ -1432,7 +1435,8 @@ fn compute_nested_gamma<F: FieldBuffer>(
     Ok((row_starts, gamma_data))
 }
 
-/// Precompute product tensor `γ_{b, a, k}` (`dim_v * dim_u * m`) for one separate level.
+/// Precompute packed product tensor `γ_{b, a, k}` (`dim_v * dim_u * m * F::BYTES`)
+/// for one separate level.
 fn compute_separate_gamma<F: FieldBuffer>(
     ple_ht: &Ple<F>,
     u_mat: &Matrix<F>,
@@ -1440,14 +1444,15 @@ fn compute_separate_gamma<F: FieldBuffer>(
     m: usize,
     budget: &mut usize,
     limits: Limits,
-) -> Result<Vec<Elem<F>>, Error> {
+) -> Result<Vec<u8>, Error> {
     let dim_u = u_mat.rows();
     let dim_v = v_mat.rows();
     let total_pairs = checked_mul(dim_v, dim_u, "separate gamma pair count")?;
     let total_elems = checked_mul(total_pairs, m, "separate gamma element count")?;
+    let total_bytes = checked_mul(total_elems, F::BYTES, "separate gamma byte count")?;
     charge_bytes(
         budget,
-        vec_bytes::<Elem<F>>(total_elems, "separate gamma table")?,
+        vec_bytes::<u8>(total_bytes, "separate gamma table")?,
         "separate gamma table",
         limits,
     )?;
@@ -1461,19 +1466,23 @@ fn compute_separate_gamma<F: FieldBuffer>(
     solve_gamma_pairs(ple_ht, u_mat, v_mat, &pairs, m)
 }
 
-/// Solve `H_C^T · γ_{b, a} = u_a ⋆ v_b` in bounded batches of 64 RHS columns.
+/// Solve `H_C^T · γ_{b, a} = u_a ⋆ v_b` in bounded batches of 64 RHS columns,
+/// packing each `m`-element vector contiguously into `F::BYTES` lanes.
 fn solve_gamma_pairs<F: FieldBuffer>(
     ple_ht: &Ple<F>,
     u_mat: &Matrix<F>,
     v_mat: &Matrix<F>,
     pairs: &[(usize, usize)],
     m: usize,
-) -> Result<Vec<Elem<F>>, Error> {
+) -> Result<Vec<u8>, Error> {
     const BATCH: usize = 64;
     let n = ple_ht.rows();
-    let total_elems = checked_mul(pairs.len(), m, "gamma buffer")?;
-    let mut gamma = try_reserve_vec::<Elem<F>>(total_elems, "gamma buffer")?;
+    let row_bytes = checked_mul(m, F::BYTES, "gamma row byte width")?;
+    let total_bytes = checked_mul(pairs.len(), row_bytes, "gamma buffer")?;
+    let mut gamma = try_reserve_vec::<u8>(total_bytes, "gamma buffer")?;
+    gamma.resize(total_bytes, 0);
     let mut scratch = SolveScratch::<F>::new();
+    let mut offset = 0usize;
 
     for chunk in pairs.chunks(BATCH) {
         let width = chunk.len();
@@ -1491,9 +1500,11 @@ fn solve_gamma_pairs<F: FieldBuffer>(
             .solve_into(&rhs, &mut sol, &mut scratch)
             .expect("ECP product inclusion U * V <= C^perp holds by Riemann-Roch");
         for col in 0..width {
+            let dst = &mut gamma[offset..offset + row_bytes];
             for k in 0..m {
-                gamma.push(sol.get(k, col));
+                F::encode(&mut dst[k * F::BYTES..(k + 1) * F::BYTES], sol.get(k, col));
             }
+            offset += row_bytes;
         }
     }
     Ok(gamma)
