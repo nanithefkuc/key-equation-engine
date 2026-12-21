@@ -5,111 +5,128 @@ re-measurement of this file is a regression with a green test suite. Doc
 comments in the source state the decision and the mechanism and point here;
 numbers live in this file and nowhere else.
 
-## Environment
+## How to Read These Results
 
-| Setting | Value |
-| --- | --- |
-| CPU | Intel Core Ultra 7 258V (x86-64, AVX2/GFNI) |
-| Rust | 1.93.0 (254b59607 2026-01-19) |
-| Dependencies | `fgf` rev `d0e331ce`, `univariate` rev `487997ed` |
-| `fgf` backend | detected on host |
-| Bench target | `decode` (requires the `internals` feature) |
+- Host order: `Golden Cove / Willow Cove` (`-` means not measured).
+- Direction: lower latency is better.
+- All values are 3-round interleaved medians (`base/cand`, `cand/base`,
+  `base/cand`) collected in one session per host under `etale-bench` with
+  `RAYON_NUM_THREADS=1`, `setarch -R`, and isolated-core pinning.
+- Warm-up `0.4 s`, measurement `1.2 s` per cell.
 
-Baselines are deliberately not committed. Measurement hygiene for change
-reviews: interleave `base, new, base, new, …` (`--save-baseline before` /
-`--baseline before`), take the maximum of at least three runs per key, and
-keep an unchanged 1.00× control.
+## Hosts & Provenance
 
-## Berlekamp–Massey ↔ Euclidean crossover (`cost::BM_EUCLIDEAN_CROSSOVER`)
+| Host | CPU / Microarchitecture | Native Tier | OS | Rust | Revision |
+| --- | --- | --- | --- | --- | --- |
+| Golden Cove | 12th Gen Intel Core i7-12700K | `v3_gfni_crypto` | Linux 7.2.6-1-cachyos | `rustc 1.100.1 (20ddd0171 2026-11-25)` | Wave 3 candidate (`fgf 4.5.1`, `gfm 2.3.0`, `poly-ring 2.5.0`, `funcfield 0.1.1`) |
+| Willow Cove | 11th Gen Intel Core i5-1135G7 | `v4x` | Linux 7.2.7-arch1-1 | `rustc 1.100.1 (20ddd0171 2026-11-25)` | Wave 3 candidate (`fgf 4.5.1`, `gfm 2.3.0`, `poly-ring 2.5.0`, `funcfield 0.1.1`) |
 
-Key-equation solve of a full-radius error pattern over GF(2^16), by
-syndrome-sequence length `N = n - k`. Berlekamp–Massey is the scalar LFSR
-synthesis over `fgf::field::Elem`; the Euclidean backend runs through
-`univariate`'s truncated EEA, whose schoolbook products ride `fgf`'s packed
-byte kernels — scalar `O(N²)` against packed `O(N²)` with a larger constant
-and internal allocations.
+Paired baseline is `v0` (`fgf 4.5.0`, `gfm 2.2.4`, `poly-ring 2.4.0`,
+`funcfield`/`order-domain`/`fengrao-engine` `v0.1.0`). Baselines are
+deliberately not committed.
 
-| geometry | `N` | Berlekamp–Massey | Euclidean | faster |
-| --- | --- | --- | --- | --- |
-| 31×21 | 10 | 496 ns | 923 ns | BM 1.9× |
-| 48×32 | 16 | 902 ns | 1.52 µs | BM 1.7× |
-| 64×40 | 24 | 1.73 µs | 2.70 µs | BM 1.6× |
-| 80×48 | 32 | 2.41 µs | 3.51 µs | BM 1.5× |
-| 96×56 | 40 | 3.37 µs | 4.12 µs | BM 1.2× |
-| 112×64 | 48 | 5.08 µs | 5.33 µs | parity (BM 1.05×) |
-| 1023×900 | 123 | 27.7 µs | 12.9 µs | EEA 2.2× |
-| 4095×3000 | 1095 | 1.98 ms | 195 µs | EEA 10× |
+## Berlekamp–Massey vs Euclidean (`cost::BM_EUCLIDEAN_CROSSOVER`)
 
-Parity sits at `N ≈ 48–55`; `cost::BM_EUCLIDEAN_CROSSOVER = 48` errs toward
-the allocation-free backend, so every default decode through the parity
-band is steady-state allocation-free (`tests/zero_alloc.rs`). Past the
-threshold the packed EEA pulls away quadratically. Re-measure this table
-whenever `univariate`'s EEA or `fgf`'s kernels change materially.
+Key-equation solve of a full-radius error pattern over `GF(2^16)`, by
+syndrome-sequence length `N = n - k`. Berlekamp–Massey uses packed reversed
+syndromes, `dot_product_fast`, and ping-pong buffer swaps; Euclidean uses
+`poly-ring 2.5.0`'s right-cofactor-only `truncated_eea_right_into`.
 
-## Chien position scan vs whole-field scan
+| Geometry | `N` | BM base (`ns/op`) | BM cand (`ns/op`) | EEA base (`ns/op`) | EEA cand (`ns/op`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 31×21 | 10 | 478.5 / 939.3 | 435.7 / 869.4 | 887.1 / 1770 | 602.6 / 1170 |
+| 48×32 | 16 | 895.4 / 1800 | 759.4 / 1450 | 1470 / 2970 | 837.0 / 1600 |
+| 64×40 | 24 | 1770 / 3420 | 1440 / 2740 | 2620 / 5270 | 1380 / 2600 |
+| 80×48 | 32 | 2530 / 4880 | 1990 / 3790 | 3400 / 6820 | 1720 / 3270 |
+| 96×56 | 40 | 3370 / 6510 | 2400 / 4520 | 3930 / 7830 | 2110 / 3900 |
+| 112×64\* | 48 | 4570 / 8790 | 3040 / 5650 | 5000 / 9690 | 2730 / 5230 |
+| 255×223 | 32 | 2660 / 5100 | 2080 / 4010 | 3550 / 7110 | 1810 / 3460 |
+| 1023×900 | 123 | 19990 / 38620 | 7580 / 13260 | 11880 / 22080 | 7220 / 13490 |
+| 4095×3000 | 1095 | 1238000 / 2460000 | 93690 / 168210 | 163490 / 297090 | 119510 / 210890 |
 
-Locating a degree-60 locator over the 1023 code positions (subproduct-tree
-multipoint evaluation of the frozen position-point set) against
-`univariate::chien_roots_into` scanning all 65 536 field elements:
+After packing BM discrepancies with reversed syndromes and SIMD `dot_product` /
+`mul_add`, BM–EEA parity sits around `N ≈ 16–24` in the middle band and BM is
+faster again at `N = 1095`. `cost::BM_EUCLIDEAN_CROSSOVER = 48` is retained
+unchanged in `0.1.x` so every default decode through `N <= 48` remains
+steady-state allocation-free (`tests/zero_alloc.rs`).
 
-| path | time (1023×900, GF(2^16)) |
-| --- | --- |
-| position scan (`locate`) | 261 µs |
-| whole-field Chien scan | 8.41 ms |
+## Chien Position Scan vs Whole-Field Scan
 
-The position scan is the decoder's classical Chien domain (the `n` code
-positions, not `|F|` elements) and is ~32× faster at this geometry; at
-`Gf32`/`Gf64` the whole-field scan is not a contender at all. This is the
-measured basis for `locate` composing multipoint evaluation rather than the
-field scan.
+Locating a degree-60 locator over the 1023 code positions (`GF(2^16)`),
+measured via `benches/decode.rs` (`internals::locate_into` calling
+`poly_ring::eval::evaluate_multipoint_into` vs `poly_ring::roots::chien_roots_into`):
 
-## Stage and end-to-end reference points
+| Path | Base (`µs/op`) | Cand (`µs/op`) |
+| --- | ---: | ---: |
+| Position scan (`locate_into`)\* | 5.50 / 10.51 | 6.98 / 10.77 |
+| Whole-field Chien scan\* | 1602 / 3535 | 1617 / 3418 |
 
-GF(2^16), full-radius error patterns, warmed scratch:
+The `position scan` change between `v0` and candidate comes from upstream
+`poly-ring 2.5.0` routing lane-parallel Horner through `fgf 4.5.1`'s fused
+`horner_lanes_gfni` instead of separate `mul_elementwise_assign_gfni` +
+`xor_broadcast_avx2` passes (confirmed via `perf` on Golden Cove). The same
+kernel accelerates the 32-point and 123-point syndrome evaluations below.
 
-| case | time |
-| --- | --- |
-| syndrome pass, 255×223 | 15.5 µs |
-| syndrome pass, 1023×900 | 77.2 µs |
-| Forney batch inversion, 60 denominators | 914 ns |
-| end-to-end decode, 255×223 (t = 16, BM) | 85.6 µs |
-| end-to-end decode, 1023×900 (t = 61, EEA past the crossover) | 496 µs |
+## Stage and End-to-End Reference Points
 
-The end-to-end numbers include both miscorrection guards (root count,
-re-encode to zero syndromes) — the certificate checks are part of the
-decoded budget, not an optional extra.
+`GF(2^16)`, full-radius error patterns, warmed scratch:
+
+| Case | Base (`µs/op`) | Cand (`µs/op`) |
+| --- | ---: | ---: |
+| Syndrome pass, 255×223 | 3.85 / 9.72 | 0.92 / 1.36 |
+| Syndrome pass, 1023×900 | 20.99 / 50.87 | 14.62 / 21.48 |
+| End-to-end decode, 255×223 (`t = 16`, BM) | 8.25 / 18.22 | 4.11 / 7.44 |
+| End-to-end decode, 1023×900 (`t = 61`, EEA) | 51.34 / 106.14 | 31.90 / 50.47 |
+
+The end-to-end numbers include both miscorrection guards (root count and
+syndrome verification).
+
+## Algebraic-Geometry Curve Decoding (`curve` feature)
+
+Warmed `curve::Workspace` (zero steady-state heap allocations), paired 3-round
+interleaved run with `SolveLadder` (`Ple::redecompose_rect` +
+`Ple::right_kernel_column_into`), packed `gamma` contraction buffers,
+contiguous row-wise evaluation/verification, and `dot_product_fast` (`< 16 B`
+inline scalar workaround for `nanithefkuc/fgf#242`, plus zero-skipping inline
+scalar loop for `F::ORDER < 256` where `fgf 4.5.1` falls back to
+non-zero-skipping `scalar::dot_product`):
+
+| Benchmark | Code & Pattern | Base (`µs/op`) | Cand (`µs/op`) |
+| --- | --- | ---: | ---: |
+| `curve/hermitian_gf16_eval/n64_t16` | Hermitian `GF(16)` primal `C_L(D, 24 P_inf)`, `n = 64`, `t = 16` | 385.42 / 813.84 | 239.11 / 500.57 |
+| `curve/hermitian_gf16_diff_syndromes/n64_t9` | Hermitian `GF(16)` dual `C_Omega(D, 36 P_inf)`, `n = 64`, `t = 9` (syndrome-only) | 85.51 / 180.24 | 45.85 / 96.01 |
+| `curve/rational_gf256_erasure/n32_e4_t6` | Rational `GF(256)` primal `C_L(D, 15 P_inf)`, `n = 32`, `e = 4`, `t = 6` | 7.78 / 15.18 | 5.73 / 11.30 |
+
+## Unstable Cells
+
+| Cell | Host | Observed Spread | Note |
+| --- | --- | --- | --- |
+| `keyeq_euclidean/gf16/112x64` | Golden Cove | 7.30% base / 8.34% cand | Round 1 cand `2.96 µs`, rounds 2–3 `2.73 µs`; base round 2 `5.36 µs` vs `5.00 µs`. |
+| `chien/gf16/1023x900` | Golden Cove / Willow Cove | 7.57% base / 10.66% base | Baseline bimodal across rounds (`5.47–5.89 µs` Golden Cove, `9.76–10.88 µs` Willow Cove); candidate spread `< 0.6%`. |
+| `chien_field_scan/gf16/1023x900` | Golden Cove | 20.74% cand | Candidate rounds 1–2 `1.60–1.62 ms`, round 3 `1.94 ms`. |
 
 ## Competitors
 
 None. The `decode` and `curve` targets measure this crate's own stages and
 solver crossovers; no external decoder is a dev-dependency.
 
-## Algebraic-geometry curve decoding (`curve` feature)
+## Caveats & Measurement Details
 
-Measured on an isolated core under `etale-bench` (3 rounds, maximum reported;
-`rustc 1.100.1`, `fgf 4.5.0`, `gfm 2.2.4`, `poly-ring 2.4.0`, `funcfield`
-`v0.1.0`), warmed fixed-shape `curve::Workspace` (zero steady-state heap
-allocations):
-
-### Intel Core i7-12700K (x86-64, Golden Cove, `v3_gfni_crypto`) / Intel Core i5-1135G7 (x86-64, Willow Cove, `v4x`)
-
-| benchmark | code & pattern | time (max of 3 rounds, Golden Cove / Willow Cove) |
-| --- | --- | ---: |
-| `curve/hermitian_gf16_eval/n64_t16` | Hermitian GF(16) primal $C_L(D, 24 P_\infty)$, $n = 64$, $\tau = 16$ errors | 387 µs / 831 µs |
-| `curve/hermitian_gf16_diff_syndromes/n64_t9` | Hermitian GF(16) dual $C_\Omega(D, 36 P_\infty)$, $n = 64$, $\tau = 9$ (syndrome-only) | 85.6 µs / 181 µs |
-| `curve/rational_gf256_erasure/n32_e4_t6` | Rational GF(256) primal $C_L(D, 15 P_\infty)$, $n = 32$, $\rho = 4$ erasures + $\tau = 6$ errors | 7.83 µs / 15.3 µs |
-
-## Reproduction
-
-From the crate root on a compute node, under `etale-bench` (exclusive
-benchmark lock, `ETALE_CORE` set to the isolated core ID):
+- `dot_product_fast` carries an inline `< 16 B` scalar fast path for
+  `nanithefkuc/fgf#242` (`fgf 4.5.1` short-slice `gf8::dot_product` SIMD setup
+  regression) and an inline zero-skipping scalar loop for `F::ORDER < 256`
+  (`GF(2^4)` lacks a SIMD `dot_product` kernel in `fgf 4.5.1`, and `word_mul`
+  dominates Hermitian `GF(16)` curves).
+- The `decode` bench suite (`syndrome`, `keyeq_*`, `chien*`, `decode_e2e`) was
+  measured prior to adding the compile-time `const { F::ORDER < 256 }` branch
+  to `dot_product_fast`, which is dead-code eliminated for `GF(2^16)`.
+- The `curve` bench suite was re-measured in its own 3-round interleaved
+  session after adding the `F::ORDER < 256` branch.
+- Reproduction on a compute node under `etale-bench`:
 
 ```sh
-taskset -c "$ETALE_CORE" cargo bench --features internals --bench decode -- \
-    --warm-up-time 0.4 --measurement-time 1.2
-taskset -c "$ETALE_CORE" cargo bench --features curve --bench curve -- \
-    --warm-up-time 0.4 --measurement-time 1.2
+etale-bench --wait --cwd <repo> --label "kee bench" --sh \
+  'RAYON_NUM_THREADS=1 setarch -R cargo bench --features internals --bench decode -- --warm-up-time 0.4 --measurement-time 1.2 --noplot'
+etale-bench --wait --cwd <repo> --label "kee curve" --sh \
+  'RAYON_NUM_THREADS=1 setarch -R cargo bench --features curve --bench curve -- --warm-up-time 0.4 --measurement-time 1.2 --noplot'
 ```
-
-`just bench save` / `just bench compare` wrap the same target with a pinned
-`before` Criterion baseline.

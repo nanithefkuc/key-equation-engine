@@ -45,20 +45,20 @@ fgf = { version = "4.5.0", default-features = false, features = ["alloc"] }
 # key-equation primitive, rational reconstruction, Chien search, Hasse/formal
 # derivatives. Bare (`default-features = false`) so the `fft` composition and
 # with it `butterfly-fft` never enter this crate's dependency tree.
-poly-ring = { version = "2.4.0", default-features = false }
+poly-ring = { version = "2.5.0", default-features = false }
 # Dense finite-field linear algebra, enabled only behind `curve` for ECP
 # locator kernel extraction and error-value solves.
-gfm = { version = "2.2.4", default-features = false, optional = true }
+gfm = { version = "2.3.0", default-features = false, optional = true }
 # Algebraic function fields, places, divisors, and Riemann-Roch spaces, enabled
 # only behind `curve`.
-funcfield = { git = "https://github.com/nanithefkuc/funcfield", tag = "v0.1.0", default-features = false, optional = true }
+funcfield = { version = "0.1.1", default-features = false, optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 wchannel = { git = "https://github.com/nanithefkuc/wchannel", tag = "v0.2.0" }
-fengrao-engine = { git = "https://github.com/nanithefkuc/fengrao-engine", tag = "v0.1.0", default-features = false }
-order-domain = { git = "https://github.com/nanithefkuc/order-domain", tag = "v0.1.0", default-features = false }
+fengrao-engine = { version = "0.1.1", default-features = false }
+order-domain = { version = "0.1.1", default-features = false }
 
 [[bench]]
 name = "decode"

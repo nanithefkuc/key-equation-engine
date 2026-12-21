@@ -16,17 +16,16 @@
 //! arithmetic.
 
 use fgf::{Elem, FieldBuffer, FieldElem as _};
-use poly_ring::poly::truncated_eea_into;
+use poly_ring::poly::truncated_eea_right_into;
 
 use crate::error::DecodeError;
 use crate::keyeq::{KeyEqScratch, KeyEquation, KeyEquationSolver};
 
 /// The Euclidean/Sugiyama key-equation backend.
 ///
-/// Composes [`poly_ring::poly::truncated_eea`] and therefore allocates through
-/// its internal buffers; it is the permanent cross-check against
-/// [`crate::keyeq::BerlekampMassey`] (allocation-free in its steady state) rather
-/// than the hot path.
+/// Composes [`poly_ring::poly::truncated_eea_right_into`], omitting the unused
+/// left cofactor, and is the permanent cross-check against
+/// [`crate::keyeq::BerlekampMassey`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Euclidean;
 
@@ -50,7 +49,7 @@ impl<F: FieldBuffer> KeyEquationSolver<F> for Euclidean {
         scratch.x_pow.set_coefficient(count, Elem::<F>::ONE)?;
         scratch.series.assign_coefficients(sequence)?;
 
-        truncated_eea_into(
+        truncated_eea_right_into(
             &scratch.x_pow,
             &scratch.series,
             stop,

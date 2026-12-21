@@ -57,7 +57,7 @@
 //! | [`decoder`] | [`decoder::Decoder`], [`decoder::DecodeScratch`], [`decoder::DecodeOutcome`] |
 //! | [`keyeq`] | [`keyeq::KeyEquation`], [`keyeq::KeyEqScratch`], [`keyeq::KeyEquationSolver`], [`keyeq::Adaptive`], [`keyeq::BerlekampMassey`], [`keyeq::Euclidean`] |
 //! | [`syndrome`] | [`syndrome::syndromes`] convenience evaluation |
-//! | [`reconstruct`] | [`reconstruct::reconstruct`], [`reconstruct::Reconstruction`] |
+//! | [`reconstruct`] | [`reconstruct::reconstruct`], [`reconstruct::reconstruct_into`], [`reconstruct::Reconstruction`] |
 //! | [`error`] | [`error::ConfigError`], [`error::DecodeError`], [`error::ReconstructionError`] |
 //! | `curve` *(feature `curve`)* | Algebraic-geometry ECP/SV curve decoder (`Decoder`, `Workspace`, `Limits`, `Certificate`, `DecodeOutcome`, `DecodeReport`, `Error`) |
 //!

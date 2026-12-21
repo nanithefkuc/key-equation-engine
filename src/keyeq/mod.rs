@@ -18,6 +18,8 @@ mod euclidean;
 
 pub use crate::cost::Adaptive;
 pub use berlekamp::BerlekampMassey;
+#[cfg(feature = "curve")]
+pub(crate) use berlekamp::dot_product_fast;
 pub use equation::{KeyEqScratch, KeyEquation};
 pub use euclidean::Euclidean;
 

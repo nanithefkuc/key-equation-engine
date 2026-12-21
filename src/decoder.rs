@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use fgf::{Elem, FieldBuffer, FieldElem as _, HasGenerator};
-use poly_ring::eval::MultipointScratch;
+use poly_ring::eval::{DomainScratch, EvaluationDomain, MultipointScratch};
 use poly_ring::poly::Polynomial;
 
 use crate::erasure;
@@ -56,13 +56,14 @@ impl<F: FieldBuffer> DecodeOutcome<'_, F> {
 #[derive(Debug)]
 pub struct DecodeScratch<F: FieldBuffer + HasGenerator> {
     geometry: (usize, usize, usize),
-    syndrome_points: Vec<Elem<F>>,
-    position_points: Vec<Elem<F>>,
+    syndrome_domain: Option<EvaluationDomain<F>>,
+    position_domain: EvaluationDomain<F>,
+    position_points_sq: Vec<Elem<F>>,
     locators: Vec<Elem<F>>,
     offset_locators: Vec<Elem<F>>,
     word: Polynomial<F>,
-    syndrome_eval: MultipointScratch<F>,
-    position_eval: MultipointScratch<F>,
+    domain_eval: DomainScratch<F>,
+    forney_eval: MultipointScratch<F>,
     syndromes: Vec<Elem<F>>,
     keyeq: KeyEquation<F>,
     keyeq_scratch: KeyEqScratch<F>,
@@ -94,6 +95,40 @@ impl<F: FieldBuffer + HasGenerator> DecodeScratch<F> {
         syndrome::points_into(params, &mut syndrome_points);
         let mut position_points = Vec::new();
         locate::position_points_into(params, &mut position_points);
+        let syndrome_domain = if syndrome_points.is_empty() {
+            None
+        } else {
+            let count = syndrome_points.len();
+            Some(
+                EvaluationDomain::arbitrary(syndrome_points).map_err(|err| match err {
+                    poly_ring::ArbitraryDomainError::Allocation(alloc_err) => {
+                        ConfigError::AllocationFailed {
+                            context: alloc_err.context,
+                            elements: count,
+                            element_size: F::BYTES,
+                        }
+                    }
+                    _ => unreachable!("consecutive powers of generator are distinct"),
+                })?,
+            )
+        };
+        let pos_count = position_points.len();
+        let position_domain =
+            EvaluationDomain::arbitrary(position_points).map_err(|err| match err {
+                poly_ring::ArbitraryDomainError::Allocation(alloc_err) => {
+                    ConfigError::AllocationFailed {
+                        context: alloc_err.context,
+                        elements: pos_count,
+                        element_size: F::BYTES,
+                    }
+                }
+                _ => unreachable!("inverse generator powers are distinct"),
+            })?;
+        let mut position_points_sq =
+            reserved_elements::<F>(params.n(), "decode squared position points")?;
+        for &point in position_domain.points() {
+            position_points_sq.push(point.mul(point));
+        }
         let mut locators = reserved_elements::<F>(params.n(), "decode locators")?;
         let mut offset_locators = reserved_elements::<F>(params.n(), "decode offset locators")?;
         let alpha = Elem::<F>::GENERATOR;
@@ -109,13 +144,14 @@ impl<F: FieldBuffer + HasGenerator> DecodeScratch<F> {
 
         Ok(Self {
             geometry: params.geometry(),
-            syndrome_points,
-            position_points,
+            syndrome_domain,
+            position_domain,
+            position_points_sq,
             locators,
             offset_locators,
             word: reserved_polynomial(params.n(), "decode word")?,
-            syndrome_eval: MultipointScratch::new(),
-            position_eval: MultipointScratch::new(),
+            domain_eval: DomainScratch::new(),
+            forney_eval: MultipointScratch::new(),
             syndromes: reserved_elements::<F>(redundancy, "decode syndromes")?,
             keyeq: KeyEquation::with_capacity(redundancy + 1)?,
             keyeq_scratch: KeyEqScratch::with_capacity(redundancy)?,
@@ -232,12 +268,12 @@ impl<F: FieldBuffer + HasGenerator, S: KeyEquationSolver<F>> Decoder<F, S> {
         scratch: &'a mut DecodeScratch<F>,
     ) -> Result<&'a [Elem<F>], DecodeError> {
         self.check_scratch(scratch);
-        syndrome::compute_into(
+        syndrome::compute_in_domain_into(
             &self.params,
             received,
-            &scratch.syndrome_points,
+            scratch.syndrome_domain.as_ref(),
             &mut scratch.word,
-            &mut scratch.syndrome_eval,
+            &mut scratch.domain_eval,
             &mut scratch.syndromes,
         )?;
         Ok(&scratch.syndromes)
@@ -353,12 +389,12 @@ impl<F: FieldBuffer + HasGenerator, S: KeyEquationSolver<F>> Decoder<F, S> {
         received: &[u8],
         scratch: &mut DecodeScratch<F>,
     ) -> Result<(), DecodeError> {
-        syndrome::compute_into(
+        syndrome::compute_in_domain_into(
             &self.params,
             received,
-            &scratch.syndrome_points,
+            scratch.syndrome_domain.as_ref(),
             &mut scratch.word,
-            &mut scratch.syndrome_eval,
+            &mut scratch.domain_eval,
             &mut scratch.syndromes,
         )
     }
@@ -500,10 +536,10 @@ impl<F: FieldBuffer + HasGenerator, S: KeyEquationSolver<F>> Decoder<F, S> {
         if locator.is_zero() {
             return Err(DecodeError::Inconsistent);
         }
-        locate::locate_into(
+        locate::locate_in_domain_into(
             locator,
-            &scratch.position_points,
-            &mut scratch.position_eval,
+            &scratch.position_domain,
+            &mut scratch.domain_eval,
             &mut scratch.locate_values,
             &mut scratch.positions,
         )?;
@@ -536,7 +572,8 @@ impl<F: FieldBuffer + HasGenerator, S: KeyEquationSolver<F>> Decoder<F, S> {
         };
         let tables = forney::ForneyTables {
             locators: &scratch.locators,
-            position_points: &scratch.position_points,
+            position_points: scratch.position_domain.points(),
+            position_points_sq: &scratch.position_points_sq,
             offset_locators: &scratch.offset_locators,
         };
         forney::magnitudes_into(
@@ -544,7 +581,7 @@ impl<F: FieldBuffer + HasGenerator, S: KeyEquationSolver<F>> Decoder<F, S> {
             locator,
             evaluator,
             &scratch.positions,
-            &mut scratch.position_eval,
+            &mut scratch.forney_eval,
             &mut scratch.forney,
             &mut scratch.magnitudes,
         )?;

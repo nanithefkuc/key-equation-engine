@@ -196,6 +196,54 @@ fn steady_state_erasure_decode_allocates_nothing() {
 }
 
 #[test]
+fn steady_state_reconstruct_into_allocates_nothing() {
+    use fgf::{Elem, FieldElem as _};
+    use key_equation_engine::keyeq::KeyEqScratch;
+    use key_equation_engine::reconstruct::{Reconstruction, reconstruct_into};
+    use poly_ring::eval::interpolate_lagrange;
+    use poly_ring::poly::Polynomial;
+
+    fn check<F: FieldBuffer>(m: usize, k: usize, t: usize, seed: u64) {
+        let points: Vec<Elem<F>> = (1..=m)
+            .map(|i| Elem::<F>::from_index(i as u128).expect("support point"))
+            .collect();
+        let mut modulus = Polynomial::<F>::one().expect("one");
+        for &pt in &points {
+            modulus = modulus.multiply_x_plus(pt.neg()).expect("factor");
+        }
+        let mut state = seed;
+        let coeffs: Vec<Elem<F>> = (0..k)
+            .map(|_| common::noise_elem::<F>(&mut state))
+            .collect();
+        let message = Polynomial::from_coefficients(&coeffs).expect("msg");
+        let mut received: Vec<Elem<F>> = points.iter().map(|&pt| message.evaluate(pt)).collect();
+        let err_pos = common::distinct_positions(m, t, seed ^ 0x4242);
+        for &pos in &err_pos {
+            let delta = common::nonzero_elem::<F>(&mut state);
+            received[pos] = received[pos].add(delta);
+        }
+        let interpolant = interpolate_lagrange::<F>(&points, &received).expect("interpolant");
+        let mut out = Reconstruction {
+            numerator: Polynomial::zero(),
+            denominator: Polynomial::zero(),
+        };
+        let mut scratch = KeyEqScratch::<F>::with_capacity(m).expect("scratch");
+        // Warm buffers twice so ping-pong EEA capacities converge.
+        reconstruct_into(&modulus, &interpolant, k, t, &mut out, &mut scratch).expect("warm 1");
+        reconstruct_into(&modulus, &interpolant, k, t, &mut out, &mut scratch).expect("warm 2");
+        let allocations = count_allocations(|| {
+            reconstruct_into(&modulus, &interpolant, k, t, &mut out, &mut scratch)
+                .expect("steady reconstruct_into");
+        });
+        assert_eq!(allocations, 0, "warm reconstruct_into must not allocate");
+        assert_eq!(out.denominator.leading_coefficient(), Some(Elem::<F>::ONE));
+    }
+
+    check::<Gf8B>(15, 9, 3, 0x3A00);
+    check::<common::Mersenne31>(15, 9, 3, 0x3A01);
+}
+
+#[test]
 fn bisect_allocating_stage() {
     // Which stage allocates on the second pure decode?
     let params = RsParams::<Gf8B>::new(31, 21, 1);

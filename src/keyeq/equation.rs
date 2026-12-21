@@ -1,7 +1,7 @@
 //! The key-equation result pair and the solver scratch.
 
 use fgf::FieldBuffer;
-use poly_ring::poly::{EeaScratch, Polynomial, TruncatedEea};
+use poly_ring::poly::{EeaScratch, Polynomial, TruncatedEeaRight};
 
 use super::berlekamp::BmScratch;
 use crate::error::ConfigError;
@@ -56,9 +56,8 @@ impl<F: FieldBuffer> KeyEquation<F> {
 ///
 /// Holds the EEA operand buffers (`x^{N}` and the syndrome series) and the
 /// Berlekamp–Massey register buffers, so a warmed solve allocates nothing on
-/// the Berlekamp–Massey path. The Euclidean backend composes `poly-ring`'s
-/// allocating `truncated_eea` and is the cross-check rather than the hot
-/// path.
+/// either the Berlekamp–Massey path or steady-state right-cofactor Euclidean
+/// and reconstruction paths.
 #[derive(Debug)]
 pub struct KeyEqScratch<F: FieldBuffer> {
     /// The `x^{N}` EEA dividend operand.
@@ -69,8 +68,8 @@ pub struct KeyEqScratch<F: FieldBuffer> {
     pub(crate) bm: BmScratch<F>,
     /// Reusable Euclidean algorithm scratch.
     pub(crate) eea: EeaScratch<F>,
-    /// Reusable Euclidean algorithm output triple.
-    pub(crate) eea_out: TruncatedEea<F>,
+    /// Reusable Euclidean algorithm output pair (remainder and right cofactor).
+    pub(crate) eea_out: TruncatedEeaRight<F>,
 }
 
 impl<F: FieldBuffer> KeyEqScratch<F> {
@@ -87,7 +86,7 @@ impl<F: FieldBuffer> KeyEqScratch<F> {
             series: reserved_polynomial::<F>(capacity, "key-equation syndrome operand")?,
             bm: BmScratch::with_capacity(capacity)?,
             eea: EeaScratch::new(),
-            eea_out: TruncatedEea::zero(),
+            eea_out: TruncatedEeaRight::zero(),
         })
     }
 }

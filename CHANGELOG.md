@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Additive `reconstruct::reconstruct_into` for allocation-free steady-state
+  evaluation-domain rational reconstruction reusing caller-owned `Reconstruction`
+  and `KeyEqScratch` (`#9`).
 - Optional `curve` feature exposing `key_equation_engine::curve` (`Decoder`,
   `Workspace`, `Limits`, `Certificate`, `DecodeOutcome`, `DecodeReport`,
   `Error`): unified direct-kernel Error-Correcting Pairs (ECP) and
@@ -18,6 +21,18 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Power-of-two `SolveLadder` over active-submatrix `gfm::dense::Ple::redecompose_rect`
+  and `Ple::right_kernel_column_into` in `curve`, packed `gamma` contraction
+  buffers, contiguous row-wise locator assembly, zero-locus evaluation, and
+  parity-check verification (`#8`).
+- Pre-packed evaluation-point domain reuse across `syndrome`/`locate`/`forney`,
+  packed reversed-syndrome Berlekamp–Massey discrepancies with ping-pong register
+  swaps, right-cofactor-only truncated EEA (`poly-ring 2.5.0`) in `Euclidean`
+  and `reconstruct`/`reconstruct_into`, and refreshed `BENCHMARKS.md` (`#9`).
+- Switched `funcfield` (optional `curve`), `order-domain`, and `fengrao-engine`
+  (dev-dependencies) from git tags to published crates.io `0.1.1`, bumped `gfm`
+  to `"2.3.0"` and `poly-ring` to `"2.5.0"`, and added
+  `PYTHONDONTWRITEBYTECODE: "1"` in `.github/workflows/publish.yml`.
 - Replaced exact `=` dependency pins on `fgf` and `poly-ring` with published
   SemVer caret floors (`fgf = "4.5.0"`, `poly-ring = "2.4.0"`), and forwarded
   `std`/`simd`/`simd512` cleanly across optional `curve` dependencies (`gfm`,

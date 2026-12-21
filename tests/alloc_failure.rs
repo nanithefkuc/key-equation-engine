@@ -113,6 +113,9 @@ where
     S: KeyEquationSolver<F>,
 {
     let decoder = Decoder::new(params, solver);
+    // Initialize `fgf`'s one-time backend `LazyLock` (which reads `SIMD_BACKEND`
+    // via `std::env::var`) before refusing allocations on this thread.
+    let _ = decoder.scratch().expect("warm backend cache");
     let mut failures = 0;
     let infallible =
         push_allocations::<F>(params.syndrome_count()) + push_allocations::<F>(params.n());
