@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-24
+
 ### Added
 
 - Always-available `reconstruct::reconstruct_proper` and
