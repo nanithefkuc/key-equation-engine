@@ -74,6 +74,7 @@ impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::error::Config
 #[non_exhaustive] pub enum key_equation_engine::error::DecodeError
 pub key_equation_engine::error::DecodeError::AllocationFailed
 pub key_equation_engine::error::DecodeError::AllocationFailed::context: &'static str
+pub key_equation_engine::error::DecodeError::Ambiguous
 pub key_equation_engine::error::DecodeError::DegreeMismatch
 pub key_equation_engine::error::DecodeError::DegreeMismatch::expected: usize
 pub key_equation_engine::error::DecodeError::DegreeMismatch::got: usize
@@ -111,6 +112,7 @@ impl core::panic::unwind_safe::UnwindSafe for key_equation_engine::error::Decode
 #[non_exhaustive] pub enum key_equation_engine::error::ReconstructionError
 pub key_equation_engine::error::ReconstructionError::AllocationFailed
 pub key_equation_engine::error::ReconstructionError::AllocationFailed::context: &'static str
+pub key_equation_engine::error::ReconstructionError::Ambiguous
 pub key_equation_engine::error::ReconstructionError::Undecodable
 impl core::clone::Clone for key_equation_engine::error::ReconstructionError
 pub fn key_equation_engine::error::ReconstructionError::clone(&self) -> Self
@@ -287,6 +289,8 @@ impl<F> core::panic::unwind_safe::RefUnwindSafe for key_equation_engine::reconst
 impl<F> core::panic::unwind_safe::UnwindSafe for key_equation_engine::reconstruct::Reconstruction<F> where poly_ring::poly::dense::Polynomial<F>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe
 pub fn key_equation_engine::reconstruct::reconstruct<F: fgf::field::FieldBuffer>(&poly_ring::poly::dense::Polynomial<F>, &poly_ring::poly::dense::Polynomial<F>, usize, usize) -> core::result::Result<key_equation_engine::reconstruct::Reconstruction<F>, key_equation_engine::error::ReconstructionError>
 pub fn key_equation_engine::reconstruct::reconstruct_into<F: fgf::field::FieldBuffer>(&poly_ring::poly::dense::Polynomial<F>, &poly_ring::poly::dense::Polynomial<F>, usize, usize, &mut key_equation_engine::reconstruct::Reconstruction<F>, &mut key_equation_engine::keyeq::KeyEqScratch<F>) -> core::result::Result<(), key_equation_engine::error::ReconstructionError>
+pub fn key_equation_engine::reconstruct::reconstruct_proper<F: fgf::field::FieldBuffer>(&poly_ring::poly::dense::Polynomial<F>, &poly_ring::poly::dense::Polynomial<F>, usize) -> core::result::Result<key_equation_engine::reconstruct::Reconstruction<F>, key_equation_engine::error::ReconstructionError>
+pub fn key_equation_engine::reconstruct::reconstruct_proper_into<F: fgf::field::FieldBuffer>(&poly_ring::poly::dense::Polynomial<F>, &poly_ring::poly::dense::Polynomial<F>, usize, &mut key_equation_engine::reconstruct::Reconstruction<F>, &mut key_equation_engine::keyeq::KeyEqScratch<F>) -> core::result::Result<(), key_equation_engine::error::ReconstructionError>
 pub mod key_equation_engine::syndrome
 pub fn key_equation_engine::syndrome::syndromes<F: fgf::field::FieldBuffer + fgf::field::HasGenerator>(&key_equation_engine::params::RsParams<F>, &[u8]) -> core::result::Result<alloc::vec::Vec<fgf::field::Elem<F>>, key_equation_engine::error::DecodeError>
 # external re-exports

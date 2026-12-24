@@ -63,8 +63,10 @@ validate CHECK="all" *ARGS:
         lint)
             cargo fmt --all --check
             cargo clippy --all-targets --all-features -- -D warnings
+            cargo clippy --all-targets --features coupled -- -D warnings
             cargo clippy --all-targets --features curve -- -D warnings
             cargo clippy --all-targets -- -D warnings
+            cargo clippy --all-targets --no-default-features --features coupled -- -D warnings
             cargo clippy --all-targets --no-default-features --features curve -- -D warnings
             cargo clippy --all-targets --no-default-features -- -D warnings
             ;;
@@ -79,8 +81,10 @@ validate CHECK="all" *ARGS:
             ;;
         features)
             cargo test --no-default-features
+            cargo test --no-default-features --features coupled
             cargo test --no-default-features --features curve
             cargo test
+            cargo test --features coupled
             cargo test --features curve
             cargo test --all-features
             ;;
@@ -101,8 +105,10 @@ validate CHECK="all" *ARGS:
             ;;
         cross)
             cargo build --target aarch64-unknown-linux-gnu --no-default-features
+            cargo build --target aarch64-unknown-linux-gnu --no-default-features --features coupled
             cargo build --target aarch64-unknown-linux-gnu --no-default-features --features curve
             cargo build --target wasm32-unknown-unknown --no-default-features
+            cargo build --target wasm32-unknown-unknown --no-default-features --features coupled
             cargo build --target wasm32-unknown-unknown --no-default-features --features curve
             ;;
         package)

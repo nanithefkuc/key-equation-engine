@@ -4,6 +4,45 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Always-available `reconstruct::reconstruct_proper` and
+  `reconstruct::reconstruct_proper_into` solving `ω ≡ σ·S (mod M)` with monic
+  `σ ≠ 0`, `deg σ ≤ t`, `deg ω < deg σ`, and `2t ≤ deg M` (supporting
+  zero-shift Alternant/Goppa/Wild-Goppa/Srivastava decoding including
+  full-field supports where `σ(0) = 0`).
+- Additive `DecodeError::Ambiguous` and `ReconstructionError::Ambiguous`
+  variants on the existing `#[non_exhaustive]` error enums.
+- Optional `coupled` feature (direct dependency `polymat = "1.1.1"`,
+  `default-features = false`, weak forwarding of `std`/`simd`/`simd512`)
+  providing, inside the existing facade modules:
+  - `params`: `CoupledParams`, `CoupledLimits`.
+  - `keyeq`: `CoupledKeyEquation`, `CoupledKeyEqScratch`,
+    `CoupledKeyEquationSolver` (sealed), `MultiSequenceBm` (Beckermann–Labahn
+    multi-sequence LFSR synthesis), `SimultaneousPade`
+    (`polymat` shifted weak Popov reduction with uniqueness certificate),
+    `CoupledAdaptive`, and `CoupledReport`.
+  - `reconstruct`: `SimultaneousReconstruction`, `SimultaneousScratch`,
+    `reconstruct_simultaneous`, and `reconstruct_simultaneous_into` supporting
+    heterogeneous moduli/dimensions and weak-Popov uniqueness verification.
+  - `decoder`: `CoupledDecoder`, `CoupledDecodeScratch`, and
+    `CoupledDecodeOutcome` for collaborative cyclic `l`-interleaved
+    errors-and-erasures decoding with shared Chien search, batched `l`-row
+    Forney magnitudes (single Montgomery batch inversion), and transactional
+    all-row syndrome verification.
+- Criterion benchmark target `coupled` (`required-features = ["coupled"]`).
+
+### Changed
+
+- Clarified `reconstruct` / `reconstruct_into` documentation for non-square-free
+  moduli `M(x) = Π(x − α_i)^s` used in multiplicity-code unique decoding, with
+  matching integration tests.
+- Clarified `keyeq` / `KeyEquationSolver` documentation to distinguish the
+  single-sequence contract from `CoupledKeyEquationSolver`.
+- Updated `scripts/common.sh` (`API_STABLE_FEATURES` includes `coupled`,
+  `ECOSYSTEM` allowlist expanded) and `justfile` feature/lint/cross matrices to
+  cover `coupled`.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

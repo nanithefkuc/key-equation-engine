@@ -440,3 +440,266 @@ fn reconstruct_into_matches_reconstruct_and_preserves_output_on_error() {
     check_field::<Gf8B>(0xE000);
     check_field::<Mersenne31>(0xE100);
 }
+
+#[test]
+fn reconstruct_supports_non_square_free_multiplicity_moduli() {
+    use key_equation_engine::keyeq::KeyEqScratch;
+    use key_equation_engine::reconstruct::reconstruct_into;
+
+    fn check_mult<F: FieldBuffer + PartialEq>(
+        sites: usize,
+        mult: usize,
+        k: usize,
+        corrupted_sites: usize,
+        zero_support: bool,
+        seed: u64,
+    ) {
+        let points = support::<F>(sites, zero_support);
+        let mut modulus = Polynomial::<F>::one().expect("one");
+        for &pt in &points {
+            let mut factor = Polynomial::<F>::one().expect("one");
+            for _ in 0..mult {
+                factor = factor.multiply_x_plus(pt.neg()).expect("factor");
+            }
+            modulus = modulus.multiply(&factor).expect("mul");
+        }
+        let m = sites * mult;
+        let t = corrupted_sites * mult;
+        assert!(2 * t <= m - k);
+        let mut state = seed;
+        let msg_coeffs: Vec<Elem<F>> = (0..k)
+            .map(|i| {
+                if i + 1 == k {
+                    common::nonzero_elem::<F>(&mut state)
+                } else {
+                    common::noise_elem::<F>(&mut state)
+                }
+            })
+            .collect();
+        let message = Polynomial::from_coefficients(&msg_coeffs).expect("msg");
+        let err_sites = common::distinct_positions(sites, corrupted_sites, seed ^ 0x55AA);
+        // Build CRT perturbation R = f + sum_{i in err} h_i * prod_{j!=i} (x - pt_j)^mult
+        // (scaled to be nonzero mod (x - pt_i)^mult).
+        let mut received = message.clone();
+        for &idx in &err_sites {
+            let mut lag = Polynomial::<F>::one().expect("one");
+            for (j, &pt) in points.iter().enumerate() {
+                if j != idx {
+                    for _ in 0..mult {
+                        lag = lag.multiply_x_plus(pt.neg()).expect("lag factor");
+                    }
+                }
+            }
+            let bump = common::nonzero_elem::<F>(&mut state);
+            lag.scale_assign(bump);
+            let mut sum = received.clone();
+            sum.add_scaled_assign(Elem::<F>::ONE, &lag).expect("add");
+            received = sum;
+        }
+        let (_, interpolant) = received.div_rem(&modulus).expect("reduce mod M");
+        let res = reconstruct(&modulus, &interpolant, k, t).expect("non-square-free reconstruct");
+        assert_eq!(res.denominator.leading_coefficient(), Some(Elem::<F>::ONE));
+        assert!(res.denominator.degree().expect("nonzero") <= t);
+        assert_eq!(
+            res.denominator
+                .multiply_mod(&interpolant, &modulus)
+                .expect("rel"),
+            res.numerator
+        );
+        let recovered = res
+            .numerator
+            .divide_exact(&res.denominator)
+            .expect("exact div");
+        assert_eq!(recovered, message);
+
+        let mut out = Reconstruction {
+            numerator: Polynomial::zero(),
+            denominator: Polynomial::zero(),
+        };
+        let mut scratch = KeyEqScratch::<F>::with_capacity(m).expect("scratch");
+        reconstruct_into(&modulus, &interpolant, k, t, &mut out, &mut scratch)
+            .expect("reconstruct_into");
+        assert_eq!(out, res);
+    }
+
+    check_mult::<Gf8B>(6, 2, 4, 2, true, 0xF001);
+    check_mult::<Gf8B>(5, 3, 5, 1, false, 0xF002);
+    check_mult::<Mersenne31>(6, 2, 4, 2, true, 0xF003);
+    check_mult::<Mersenne31>(5, 3, 3, 2, true, 0xF004);
+}
+
+#[test]
+fn reconstruct_proper_recovers_syndrome_pairs_and_handles_edge_cases() {
+    use key_equation_engine::keyeq::KeyEqScratch;
+    use key_equation_engine::reconstruct::{reconstruct_proper, reconstruct_proper_into};
+
+    fn check_proper<F: FieldBuffer + PartialEq>(
+        m: usize,
+        t: usize,
+        errors: usize,
+        zero_support: bool,
+        seed: u64,
+    ) {
+        let pts = support::<F>(m, zero_support);
+        let mut state = seed;
+        let err_pos = common::distinct_positions(m, errors, seed ^ 0x7711);
+
+        let mut sigma_true = Polynomial::<F>::one().expect("one");
+        for &pos in &err_pos {
+            sigma_true = sigma_true
+                .multiply_x_plus(pts[pos].neg())
+                .expect("sigma factor");
+        }
+        // Build a Goppa/Alternant-style modulus M of degree m coprime to sigma_true
+        // (matching g(alpha_i) != 0).
+        let mut modulus = Polynomial::<F>::one().expect("one");
+        for i in 0..m {
+            let root = Elem::<F>::from_index((m + 1 + i) as u128).expect("disjoint modulus root");
+            modulus = modulus.multiply_x_plus(root.neg()).expect("modulus factor");
+        }
+        // Build a proper numerator omega of degree < errors with gcd(omega, sigma) = 1
+        // via random nonzero evaluations at the error points (Chinese Remainder).
+        let mut omega_true = Polynomial::<F>::zero();
+        for &pos in &err_pos {
+            let mut basis = Polynomial::<F>::one().expect("one");
+            let mut denom = Elem::<F>::ONE;
+            for &other in &err_pos {
+                if other != pos {
+                    basis = basis
+                        .multiply_x_plus(pts[other].neg())
+                        .expect("basis factor");
+                    denom = denom.mul(pts[pos].sub(pts[other]));
+                }
+            }
+            let val = common::nonzero_elem::<F>(&mut state).mul(denom.inv());
+            basis.scale_assign(val);
+            omega_true
+                .add_scaled_assign(Elem::<F>::ONE, &basis)
+                .expect("add");
+        }
+        let inv_sigma = {
+            let bez = sigma_true.extended_gcd(&modulus).expect("bezout");
+            assert!(bez.gcd.is_one());
+            bez.a_cofactor
+        };
+        let syndrome = omega_true
+            .multiply_mod(&inv_sigma, &modulus)
+            .expect("syndrome");
+
+        let got = reconstruct_proper(&modulus, &syndrome, t).expect("reconstruct_proper");
+        assert_eq!(got.denominator, sigma_true);
+        assert_eq!(got.numerator, omega_true);
+        assert_eq!(got.denominator.leading_coefficient(), Some(Elem::<F>::ONE));
+        assert!(got.denominator.degree().expect("nonzero") <= t);
+        if let Some(d_omega) = got.numerator.degree() {
+            assert!(d_omega < got.denominator.degree().expect("nonzero"));
+        }
+        assert_eq!(
+            got.denominator
+                .multiply_mod(&syndrome, &modulus)
+                .expect("check"),
+            got.numerator
+        );
+
+        let mut out = Reconstruction {
+            numerator: Polynomial::zero(),
+            denominator: Polynomial::zero(),
+        };
+        let mut scratch = KeyEqScratch::<F>::with_capacity(m).expect("scratch");
+        reconstruct_proper_into(&modulus, &syndrome, t, &mut out, &mut scratch)
+            .expect("reconstruct_proper_into");
+        assert_eq!(out, got);
+    }
+
+    // Binary and odd characteristic, including errors at alpha_i = 0 (sigma(0) = 0).
+    check_proper::<Gf8B>(8, 4, 4, true, 0xA001);
+    check_proper::<Gf8B>(9, 4, 3, true, 0xA002);
+    check_proper::<Gf8B>(12, 6, 6, false, 0xA003);
+    check_proper::<Mersenne31>(8, 4, 4, true, 0xA101);
+    check_proper::<Mersenne31>(9, 4, 2, true, 0xA102);
+
+    // Explicit zero-point error check: sigma(0) = 0 is legal and monic.
+    let pts = support::<Gf8B>(6, true);
+    let modulus = plan_modulus::<Gf8B>(&pts);
+    let sigma_x =
+        Polynomial::from_coefficients(&[Elem::<Gf8B>::ZERO, Elem::<Gf8B>::ONE]).expect("x");
+    let modulus_rest = modulus.divide_exact(&sigma_x).expect("div by x");
+    let inv_rest = sigma_x;
+    let _ = inv_rest;
+    // Choose M = x * (x - 1) * (x - a) * (x - a^2) and a polynomial S such that
+    // omega = 1 (deg 0 < 1 = deg sigma) satisfies 1 == x * S (mod M_rest).
+    let inv_x = {
+        let x = Polynomial::from_coefficients(&[Elem::<Gf8B>::ZERO, Elem::<Gf8B>::ONE]).expect("x");
+        let bez = x.extended_gcd(&modulus_rest).expect("bezout");
+        assert!(bez.gcd.is_one());
+        bez.a_cofactor
+    };
+    let got = reconstruct_proper(&modulus_rest, &inv_x, 2).expect("sigma = x");
+    assert_eq!(got.denominator.coefficient(0), Elem::<Gf8B>::ZERO);
+    assert_eq!(
+        got.denominator.leading_coefficient(),
+        Some(Elem::<Gf8B>::ONE)
+    );
+    assert!(got.numerator.is_one());
+
+    // Zero syndrome, t = 0, undecodable preserving `out`, and geometry panics.
+    let zero = Polynomial::<Gf8B>::zero();
+    let one = Polynomial::<Gf8B>::one().expect("one");
+    let mut out = Reconstruction {
+        numerator: one.clone(),
+        denominator: one.clone(),
+    };
+    let mut scratch = KeyEqScratch::<Gf8B>::with_capacity(6).expect("scratch");
+    reconstruct_proper_into(&modulus, &zero, 0, &mut out, &mut scratch).expect("zero syn t=0");
+    assert!(out.numerator.is_zero() && out.denominator.is_one());
+    let z = reconstruct_proper(&modulus, &zero, 3).expect("zero syn");
+    assert!(z.numerator.is_zero() && z.denominator.is_one());
+
+    let saved = out.clone();
+    let nz = Polynomial::from_coefficients(&[Elem::<Gf8B>::from_raw(5)]).expect("const");
+    assert_eq!(
+        reconstruct_proper(&modulus, &nz, 0),
+        Err(ReconstructionError::Undecodable)
+    );
+    assert_eq!(
+        reconstruct_proper_into(&modulus, &nz, 0, &mut out, &mut scratch),
+        Err(ReconstructionError::Undecodable)
+    );
+    assert_eq!(out, saved);
+    // Degree-0 denominator with nonzero constant syndrome violates deg(omega) < deg(sigma).
+    assert_eq!(
+        reconstruct_proper(&modulus, &nz, 1),
+        Err(ReconstructionError::Undecodable)
+    );
+
+    // Mis-shaped geometry panics.
+    assert_panics(|| {
+        let _ = reconstruct_proper(&zero, &zero, 0);
+    });
+    assert_panics(|| {
+        let _ = reconstruct_proper(&one, &zero, 0);
+    });
+    assert_panics(|| {
+        let _ = reconstruct_proper(&modulus, &zero, 4); // 2*4 > 6
+    });
+    assert_panics(|| {
+        let _ = reconstruct_proper(&modulus, &modulus, 1); // deg S == deg M
+    });
+
+    // Random undecodable proper syndromes return Undecodable and leave `out` untouched.
+    let mut state = 0xC900_u64;
+    let mut saw_undecodable = false;
+    for _ in 0..40 {
+        let coeffs: Vec<Elem<Gf8B>> = (0..6)
+            .map(|_| common::noise_elem::<Gf8B>(&mut state))
+            .collect();
+        let syn = Polynomial::from_coefficients(&coeffs).expect("syn");
+        let saved = out.clone();
+        if let Err(err) = reconstruct_proper_into(&modulus, &syn, 2, &mut out, &mut scratch) {
+            assert_eq!(err, ReconstructionError::Undecodable);
+            assert_eq!(out, saved);
+            saw_undecodable = true;
+        }
+    }
+    assert!(saw_undecodable);
+}

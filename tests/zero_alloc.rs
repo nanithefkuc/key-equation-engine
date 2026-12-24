@@ -244,6 +244,215 @@ fn steady_state_reconstruct_into_allocates_nothing() {
 }
 
 #[test]
+fn steady_state_reconstruct_proper_into_allocates_nothing() {
+    use fgf::{Elem, FieldElem as _};
+    use key_equation_engine::keyeq::KeyEqScratch;
+    use key_equation_engine::reconstruct::{Reconstruction, reconstruct_proper_into};
+    use poly_ring::poly::Polynomial;
+
+    fn check<F: FieldBuffer>(m: usize, t: usize, seed: u64) {
+        let pts: Vec<Elem<F>> = (0..m)
+            .map(|i| Elem::<F>::from_index(i as u128).expect("support point"))
+            .collect();
+        // Modulus M of degree m coprime to every error location in `pts`.
+        let mut modulus = Polynomial::<F>::one().expect("one");
+        for i in 0..m {
+            let root = Elem::<F>::from_index((m + 1 + i) as u128).expect("disjoint root");
+            modulus = modulus.multiply_x_plus(root.neg()).expect("factor");
+        }
+        let mut state = seed;
+        let err_pos = common::distinct_positions(m, t, seed ^ 0x1111);
+        let mut sigma = Polynomial::<F>::one().expect("one");
+        for &pos in &err_pos {
+            sigma = sigma.multiply_x_plus(pts[pos].neg()).expect("sigma factor");
+        }
+        let mut omega = Polynomial::<F>::zero();
+        for &pos in &err_pos {
+            let mut basis = Polynomial::<F>::one().expect("one");
+            let mut denom = Elem::<F>::ONE;
+            for &other in &err_pos {
+                if other != pos {
+                    basis = basis
+                        .multiply_x_plus(pts[other].neg())
+                        .expect("basis factor");
+                    denom = denom.mul(pts[pos].sub(pts[other]));
+                }
+            }
+            basis.scale_assign(common::nonzero_elem::<F>(&mut state).mul(denom.inv()));
+            omega
+                .add_scaled_assign(Elem::<F>::ONE, &basis)
+                .expect("add");
+        }
+        let inv_sigma = {
+            let bez = sigma.extended_gcd(&modulus).expect("bezout");
+            assert!(bez.gcd.is_one());
+            bez.a_cofactor
+        };
+        let syndrome = omega.multiply_mod(&inv_sigma, &modulus).expect("syndrome");
+
+        let mut out = Reconstruction {
+            numerator: Polynomial::zero(),
+            denominator: Polynomial::zero(),
+        };
+        let mut scratch = KeyEqScratch::<F>::with_capacity(m).expect("scratch");
+        reconstruct_proper_into(&modulus, &syndrome, t, &mut out, &mut scratch).expect("warm 1");
+        reconstruct_proper_into(&modulus, &syndrome, t, &mut out, &mut scratch).expect("warm 2");
+        let allocs = count_allocations(|| {
+            reconstruct_proper_into(&modulus, &syndrome, t, &mut out, &mut scratch)
+                .expect("steady reconstruct_proper_into");
+        });
+        assert_eq!(allocs, 0, "warm reconstruct_proper_into must not allocate");
+        assert_eq!(out.denominator, sigma);
+        assert_eq!(out.numerator, omega);
+    }
+
+    check::<Gf8B>(12, 5, 0x3B00);
+    check::<common::Mersenne31>(12, 5, 0x3B01);
+}
+
+#[cfg(feature = "coupled")]
+mod coupled_zero_alloc {
+    use super::count_allocations;
+    use crate::common::{self, Gf8B, Mersenne31};
+    use fgf::{Elem, FieldBuffer, FieldElem as _};
+    use key_equation_engine::decoder::CoupledDecoder;
+    use key_equation_engine::keyeq::{
+        CoupledKeyEqScratch, CoupledKeyEquation, CoupledKeyEquationSolver, MultiSequenceBm,
+        SimultaneousPade,
+    };
+    use key_equation_engine::params::CoupledParams;
+    use key_equation_engine::reconstruct::{
+        SimultaneousReconstruction, SimultaneousScratch, reconstruct_simultaneous_into,
+    };
+    use poly_ring::eval::interpolate_lagrange;
+    use poly_ring::poly::Polynomial;
+
+    #[test]
+    fn steady_state_coupled_keyeq_and_decoder_allocate_nothing() {
+        let params = CoupledParams::<Gf8B>::new(31, &[21, 21, 21], 1);
+        let sent: Vec<Vec<u8>> = (0..3)
+            .map(|r| common::random_codeword(&params.row_params(r), 0x4A00 + r as u64))
+            .collect();
+        let mut words = sent.clone();
+        let mut state = 0x4A10_u64;
+        let err_pos = common::distinct_positions(31, 6, 0x4A20);
+        for word in &mut words {
+            common::inject::<Gf8B>(word, &err_pos, &mut state);
+        }
+
+        let dec = CoupledDecoder::new(params.clone(), MultiSequenceBm);
+        let mut scratch = dec.scratch().expect("scratch");
+        let word_refs: Vec<&[u8]> = words.iter().map(Vec::as_slice).collect();
+        let syn = dec
+            .syndromes_into(&word_refs, &mut scratch)
+            .expect("syndromes")
+            .to_vec();
+        let syn_refs: Vec<&[Elem<Gf8B>]> = syn.iter().map(Vec::as_slice).collect();
+
+        // Warm MultiSequenceBm keyeq directly.
+        let mut ke_out = CoupledKeyEquation::<Gf8B>::with_capacity(3, 10).expect("ke out");
+        let mut ke_sc = CoupledKeyEqScratch::<Gf8B>::with_capacity(3, 10).expect("ke sc");
+        MultiSequenceBm
+            .solve(&syn_refs, &mut ke_out, &mut ke_sc)
+            .expect("warm msbm 1");
+        MultiSequenceBm
+            .solve(&syn_refs, &mut ke_out, &mut ke_sc)
+            .expect("warm msbm 2");
+        let msbm_allocs = count_allocations(|| {
+            MultiSequenceBm
+                .solve(&syn_refs, &mut ke_out, &mut ke_sc)
+                .expect("steady msbm");
+        });
+        assert_eq!(msbm_allocs, 0, "warm MultiSequenceBm must not allocate");
+
+        // Warm CoupledDecoder pure & erasure paths.
+        let mut w1 = words.clone();
+        let mut r1: Vec<&mut [u8]> = w1.iter_mut().map(Vec::as_mut_slice).collect();
+        dec.decode_into(&mut r1, &mut scratch).expect("warm dec 1");
+        drop(r1);
+        let mut w2 = words.clone();
+        let mut r2: Vec<&mut [u8]> = w2.iter_mut().map(Vec::as_mut_slice).collect();
+        dec.decode_into(&mut r2, &mut scratch).expect("warm dec 2");
+        drop(r2);
+        let mut w3 = words.clone();
+        let [w3a, w3b, w3c] = w3.as_mut_slice() else {
+            unreachable!("three rows");
+        };
+        let mut r3: [&mut [u8]; 3] = [w3a.as_mut_slice(), w3b.as_mut_slice(), w3c.as_mut_slice()];
+        let dec_allocs = count_allocations(|| {
+            dec.decode_into(&mut r3, &mut scratch).expect("steady dec");
+        });
+        assert_eq!(
+            dec_allocs, 0,
+            "warm CoupledDecoder::decode_into must not allocate"
+        );
+        assert_eq!(w3, sent);
+
+        // Warm SimultaneousPade.
+        SimultaneousPade
+            .solve(&syn_refs, &mut ke_out, &mut ke_sc)
+            .expect("warm pade 1");
+        SimultaneousPade
+            .solve(&syn_refs, &mut ke_out, &mut ke_sc)
+            .expect("warm pade 2");
+        let pade_allocs = count_allocations(|| {
+            SimultaneousPade
+                .solve(&syn_refs, &mut ke_out, &mut ke_sc)
+                .expect("steady pade");
+        });
+        assert_eq!(pade_allocs, 0, "warm SimultaneousPade must not allocate");
+    }
+
+    #[test]
+    fn steady_state_reconstruct_simultaneous_into_allocates_nothing() {
+        fn check<F: FieldBuffer>(m: usize, k: usize, rows: usize, t: usize, seed: u64) {
+            let pts: Vec<Elem<F>> = (0..m)
+                .map(|i| Elem::<F>::from_index(i as u128).expect("pt"))
+                .collect();
+            let mut modulus = Polynomial::<F>::one().expect("one");
+            for &pt in &pts {
+                modulus = modulus.multiply_x_plus(pt.neg()).expect("factor");
+            }
+            let moduli = vec![modulus; rows];
+            let dims = vec![k; rows];
+            let mut state = seed;
+            let err_pos = common::distinct_positions(m, t, seed ^ 0x5555);
+            let mut interps = Vec::with_capacity(rows);
+            for _ in 0..rows {
+                let coeffs: Vec<Elem<F>> = (0..k)
+                    .map(|_| common::noise_elem::<F>(&mut state))
+                    .collect();
+                let msg = Polynomial::from_coefficients(&coeffs).expect("msg");
+                let mut vals: Vec<Elem<F>> = pts.iter().map(|&p| msg.evaluate(p)).collect();
+                for &pos in &err_pos {
+                    vals[pos] = vals[pos].add(common::nonzero_elem::<F>(&mut state));
+                }
+                interps.push(interpolate_lagrange::<F>(&pts, &vals).expect("interp"));
+            }
+
+            let mut out = SimultaneousReconstruction::<F>::with_capacity(rows, m).expect("out");
+            let mut scratch = SimultaneousScratch::<F>::with_capacity(rows, m).expect("scratch");
+            reconstruct_simultaneous_into(&moduli, &interps, &dims, t, &mut out, &mut scratch)
+                .expect("warm 1");
+            reconstruct_simultaneous_into(&moduli, &interps, &dims, t, &mut out, &mut scratch)
+                .expect("warm 2");
+            let allocs = count_allocations(|| {
+                reconstruct_simultaneous_into(&moduli, &interps, &dims, t, &mut out, &mut scratch)
+                    .expect("steady simultaneous reconstruct");
+            });
+            assert_eq!(
+                allocs, 0,
+                "warm reconstruct_simultaneous_into must not allocate"
+            );
+            assert_eq!(out.denominator.leading_coefficient(), Some(Elem::<F>::ONE));
+        }
+
+        check::<Gf8B>(12, 4, 3, 5, 0x4B00);
+        check::<Mersenne31>(12, 4, 2, 4, 0x4B01);
+    }
+}
+
+#[test]
 fn bisect_allocating_stage() {
     // Which stage allocates on the second pure decode?
     let params = RsParams::<Gf8B>::new(31, 21, 1);

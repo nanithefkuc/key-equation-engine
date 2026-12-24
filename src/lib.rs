@@ -53,11 +53,11 @@
 //!
 //! | Module | Contents |
 //! | --- | --- |
-//! | [`params`] | [`params::RsParams`] code geometry and syndrome convention |
-//! | [`decoder`] | [`decoder::Decoder`], [`decoder::DecodeScratch`], [`decoder::DecodeOutcome`] |
-//! | [`keyeq`] | [`keyeq::KeyEquation`], [`keyeq::KeyEqScratch`], [`keyeq::KeyEquationSolver`], [`keyeq::Adaptive`], [`keyeq::BerlekampMassey`], [`keyeq::Euclidean`] |
+//! | [`params`] | [`params::RsParams`] code geometry and syndrome convention (plus `CoupledParams`, `CoupledLimits` under `coupled`) |
+//! | [`decoder`] | [`decoder::Decoder`], [`decoder::DecodeScratch`], [`decoder::DecodeOutcome`] (plus `CoupledDecoder`, `CoupledDecodeScratch`, `CoupledDecodeOutcome` under `coupled`) |
+//! | [`keyeq`] | [`keyeq::KeyEquation`], [`keyeq::KeyEqScratch`], [`keyeq::KeyEquationSolver`], [`keyeq::Adaptive`], [`keyeq::BerlekampMassey`], [`keyeq::Euclidean`] (plus coupled solvers under `coupled`) |
 //! | [`syndrome`] | [`syndrome::syndromes`] convenience evaluation |
-//! | [`reconstruct`] | [`reconstruct::reconstruct`], [`reconstruct::reconstruct_into`], [`reconstruct::Reconstruction`] |
+//! | [`reconstruct`] | [`reconstruct::reconstruct`], [`reconstruct::reconstruct_into`], [`reconstruct::reconstruct_proper`], [`reconstruct::reconstruct_proper_into`], [`reconstruct::Reconstruction`] (plus simultaneous variants under `coupled`) |
 //! | [`error`] | [`error::ConfigError`], [`error::DecodeError`], [`error::ReconstructionError`] |
 //! | `curve` *(feature `curve`)* | Algebraic-geometry ECP/SV curve decoder (`Decoder`, `Workspace`, `Limits`, `Certificate`, `DecodeOutcome`, `DecodeReport`, `Error`) |
 //!
@@ -76,6 +76,7 @@
 //! | default (`std`, `simd`) | full genus-0 engine over `fgf`'s dispatched kernels |
 //! | `--no-default-features` | `no_std` core engine, scalar field arithmetic |
 //! | `curve` | algebraic-geometry curve ECP/SV bounded-distance decoder over `funcfield` and `gfm` |
+//! | `coupled` | coupled multi-sequence key-equation solving, simultaneous rational reconstruction, and collaborative RS decoding over `polymat` |
 //! | `internals` | unstable benchmarking surface, no compatibility promise |
 
 #![cfg_attr(doctest, doc = include_str!("../README.md"))]

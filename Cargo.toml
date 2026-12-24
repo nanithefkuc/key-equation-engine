@@ -22,15 +22,18 @@ include = [
 
 [features]
 default = ["std", "simd"]
-std = ["fgf/std", "poly-ring/std", "funcfield?/std", "gfm?/std"]
+std = ["fgf/std", "poly-ring/std", "funcfield?/std", "gfm?/std", "polymat?/std"]
 # simd implies std, as in fgf, gfm, and poly-ring: fgf's backend cache is a
 # LazyLock, and a simd-without-std combination would compile and silently run
 # scalar.
-simd = ["std", "fgf/simd", "poly-ring/simd", "funcfield?/simd", "gfm?/simd"]
-simd512 = ["simd", "fgf/simd512", "poly-ring/simd512", "funcfield?/simd512", "gfm?/simd512"]
+simd = ["std", "fgf/simd", "poly-ring/simd", "funcfield?/simd", "gfm?/simd", "polymat?/simd"]
+simd512 = ["simd", "fgf/simd512", "poly-ring/simd512", "funcfield?/simd512", "gfm?/simd512", "polymat?/simd512"]
 # General algebraic-geometry curve decoding via Error-Correcting Pairs (ECP)
 # and Skorobogatov-Vladut filtration over `funcfield` and `gfm`.
 curve = ["dep:funcfield", "dep:gfm"]
+# Coupled / interleaved key-equation solving, simultaneous rational
+# reconstruction, and collaborative RS decoding over `polymat`.
+coupled = ["dep:polymat"]
 # key-equation-engine's own unstable surface, for benchmarks and downstream
 # experimentation. Not a compatibility promise. Distinct from fgf's and
 # poly-ring's `internals`, which this crate deliberately does not take.
@@ -52,6 +55,9 @@ gfm = { version = "2.3.0", default-features = false, optional = true }
 # Algebraic function fields, places, divisors, and Riemann-Roch spaces, enabled
 # only behind `curve`.
 funcfield = { version = "0.1.1", default-features = false, optional = true }
+# Polynomial matrices and shifted weak Popov reduction, enabled only behind
+# `coupled`.
+polymat = { version = "1.1.1", default-features = false, optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
@@ -69,6 +75,11 @@ required-features = ["internals"]
 name = "curve"
 harness = false
 required-features = ["curve"]
+
+[[bench]]
+name = "coupled"
+harness = false
+required-features = ["coupled"]
 
 [profile.bench]
 lto = "thin"

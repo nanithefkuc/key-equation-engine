@@ -38,10 +38,9 @@ use crate::error::DecodeError;
 /// Compute the error magnitudes for the located positions against the total
 /// locator `Λ·Γ` and total evaluator `Ω = Λ·Γ·S mod x^{n-k}`.
 ///
-/// `numerators`, `denominators`, and `batch` are scratch; `out` receives
-/// one magnitude per position, in the given position order. Each magnitude
-/// is the value the channel added at its position; the correction writes
-/// `received − magnitude` back.
+/// `out` receives one magnitude per position, in the given position order.
+/// Each magnitude is the value the channel added at its position; the
+/// correction writes `received − magnitude` back.
 ///
 /// # Errors
 ///
@@ -69,16 +68,49 @@ pub(crate) fn magnitudes_into<F: FieldBuffer + HasGenerator>(
     if positions.is_empty() {
         return Ok(());
     }
+    prepare_denominators_into(tables, total_locator, positions, eval_scratch, scratch)?;
+    evaluate_row_into(
+        tables,
+        total_evaluator,
+        positions,
+        eval_scratch,
+        scratch,
+        out,
+    )
+}
+
+#[cfg(feature = "coupled")]
+pub(crate) fn magnitudes_batch_into<F: FieldBuffer + HasGenerator>(
+    tables: &ForneyTables<'_, F>,
+    total_locator: &Polynomial<F>,
+    total_evaluators: &[Polynomial<F>],
+    positions: &[usize],
+    eval_scratch: &mut MultipointScratch<F>,
+    scratch: &mut ForneyScratch<F>,
+    out: &mut Vec<Elem<F>>,
+) -> Result<(), DecodeError> {
+    out.clear();
+    if positions.is_empty() {
+        return Ok(());
+    }
+    prepare_denominators_into(tables, total_locator, positions, eval_scratch, scratch)?;
+    for evaluator in total_evaluators {
+        evaluate_row_into(tables, evaluator, positions, eval_scratch, scratch, out)?;
+    }
+    Ok(())
+}
+
+fn prepare_denominators_into<F: FieldBuffer + HasGenerator>(
+    tables: &ForneyTables<'_, F>,
+    total_locator: &Polynomial<F>,
+    positions: &[usize],
+    eval_scratch: &mut MultipointScratch<F>,
+    scratch: &mut ForneyScratch<F>,
+) -> Result<(), DecodeError> {
     scratch.points.clear();
     for &position in positions {
         scratch.points.push(tables.position_points[position]);
     }
-    evaluate_multipoint_into(
-        &mut scratch.numerators,
-        total_evaluator,
-        &scratch.points,
-        eval_scratch,
-    )?;
 
     scratch.derivative_coeffs.clear();
     let coeff_count = total_locator.coefficient_count();
@@ -141,6 +173,23 @@ pub(crate) fn magnitudes_into<F: FieldBuffer + HasGenerator>(
         .batch
         .resize(scratch.denominators.len(), Elem::<F>::ZERO);
     batch_invert_assign_scratch(&mut scratch.denominators, &mut scratch.batch);
+    Ok(())
+}
+
+fn evaluate_row_into<F: FieldBuffer + HasGenerator>(
+    tables: &ForneyTables<'_, F>,
+    total_evaluator: &Polynomial<F>,
+    positions: &[usize],
+    eval_scratch: &mut MultipointScratch<F>,
+    scratch: &mut ForneyScratch<F>,
+    out: &mut Vec<Elem<F>>,
+) -> Result<(), DecodeError> {
+    evaluate_multipoint_into(
+        &mut scratch.numerators,
+        total_evaluator,
+        &scratch.points,
+        eval_scratch,
+    )?;
     for (index, &position) in positions.iter().enumerate() {
         out.push(
             scratch.numerators[index]
@@ -181,5 +230,51 @@ impl<F: FieldBuffer> ForneyScratch<F> {
             denominators: crate::decoder::reserved_elements::<F>(capacity, "forney denominators")?,
             batch: crate::decoder::reserved_elements::<F>(capacity, "forney batch workspace")?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fgf::FiniteField;
+    use fgf::binary::{AES, Polynomial as BinaryPoly};
+    use poly_ring::eval::MultipointScratch;
+
+    type Gf8 = FiniteField<2, 8, BinaryPoly<{ AES }>>;
+
+    #[test]
+    fn empty_positions_and_repeated_root_derivative_zero() {
+        let pts = [Elem::<Gf8>::ONE, Elem::<Gf8>::from_raw(2)];
+        let locs = [Elem::<Gf8>::ONE, Elem::<Gf8>::from_raw(4)];
+        let sq = [Elem::<Gf8>::ONE, Elem::<Gf8>::from_raw(4)];
+        let tables = ForneyTables {
+            position_points: &pts,
+            position_points_sq: &sq,
+            locators: &locs,
+            offset_locators: &locs,
+        };
+        let mut eval_sc = MultipointScratch::<Gf8>::new();
+        let mut f_sc = ForneyScratch::<Gf8>::with_capacity(2).unwrap();
+        let mut out = Vec::new();
+        let one = Polynomial::<Gf8>::one().unwrap();
+        magnitudes_into(&tables, &one, &one, &[], &mut eval_sc, &mut f_sc, &mut out).unwrap();
+        assert_eq!(out.len(), 0);
+
+        // Lambda(X) = (1 - X)^2 has double root at X = 1 => Lambda'(1) = 0 -> Inconsistent.
+        let lin = Polynomial::<Gf8>::from_coefficients(&[Elem::<Gf8>::ONE, Elem::<Gf8>::ONE.neg()])
+            .unwrap();
+        let sq_loc = lin.multiply(&lin).unwrap();
+        assert_eq!(
+            magnitudes_into(
+                &tables,
+                &sq_loc,
+                &one,
+                &[0],
+                &mut eval_sc,
+                &mut f_sc,
+                &mut out
+            ),
+            Err(DecodeError::Inconsistent)
+        );
     }
 }
