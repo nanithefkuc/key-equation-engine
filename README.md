@@ -42,7 +42,18 @@ The position convention is `X_p = generator^p`, syndromes are evaluations at `ge
 N = E*R (mod M), E != 0, degree(E) <= t, degree(N) < k + degree(E).
 ```
 
-The caller supplies a degree-m square-free support polynomial M and a degree-<m received interpolant R, with `1 <= k <= m` and `2t <= m-k`. Support validity belongs to the caller's immutable plan; the engine does not factor M. The returned owned numerator/denominator pair is normalized with monic E. A zero constant term of E is allowed, so support and errors at zero work without reciprocal-locator tricks. The engine composes the polynomial crate's stopped EEA and checks its degree bounds. If a degree-<k polynomial differs at at most t support points, the ratio recovers it. Exact division, GRS scaling and final original-word distance checks remain consumer responsibilities. The denominator is not promised to be the minimal error locator.
+The caller supplies a degree-m modulus polynomial M (square-free `Π(x - α_i)` or non-square-free `Π(x - α_i)^s` for multiplicity-code unique decoding) and a degree-<m received interpolant R, with `1 <= k <= m` and `2t <= m-k`. Support validity belongs to the caller's immutable plan; the engine does not factor M. The returned owned numerator/denominator pair is normalized with monic E. A zero constant term of E is allowed, so support and errors at zero work without reciprocal-locator tricks. The engine composes the polynomial crate's stopped EEA and checks its degree bounds. If a degree-<k polynomial differs modulo M up to a divisor E of degree `<= t`, the ratio recovers it. Exact division, GRS scaling and final original-word distance checks remain consumer responsibilities. The denominator is not promised to be the minimal error locator.
+
+For syndrome-form Alternant, Goppa, Wild-Goppa, and Srivastava codes (including full-field supports where `σ(0) = 0`), `reconstruct_proper(M, S, t)` and `reconstruct_proper_into` solve `ω ≡ σ·S (mod M)` with monic `σ ≠ 0`, `deg σ ≤ t`, `deg ω < deg σ`, and `2t ≤ deg M`.
+
+## Coupled / interleaved decoding (`coupled` feature)
+
+Enabling the optional `coupled` feature adds multi-sequence synthesis, simultaneous rational reconstruction, and collaborative cyclic `l`-interleaved RS decoding inside the existing facade modules over `polymat`:
+
+- `params`: `CoupledParams`, `CoupledLimits`.
+- `keyeq`: `CoupledKeyEquation`, `CoupledKeyEqScratch`, `CoupledKeyEquationSolver`, `MultiSequenceBm`, `SimultaneousPade`, `CoupledAdaptive`, `CoupledReport`.
+- `reconstruct`: `SimultaneousReconstruction`, `SimultaneousScratch`, `reconstruct_simultaneous`, `reconstruct_simultaneous_into` (supporting heterogeneous moduli `M_r` and dimensions `k_r` with shifted weak Popov uniqueness checking).
+- `decoder`: `CoupledDecoder`, `CoupledDecodeScratch`, `CoupledDecodeOutcome` (shared Chien search, batched `l`-row Forney magnitudes, transactional all-row syndrome verification).
 
 ## Algebraic-geometry curve decoding (`curve` feature)
 
@@ -73,6 +84,6 @@ Parameter, length, index and workspace-geometry misuse panic with context. Undec
 
 ## Features and dependencies
 
-Default `std` and `simd` forward to the lower owners (`simd512` opts into AVX-512 kernels). No-default-features provides `no_std` plus allocation and scalar arithmetic. Default and `--no-default-features` direct runtime dependencies are strictly `fgf` and `poly-ring` with SemVer caret floors; the genus-0 scalar engine remains matrix- and FFT-free. Enabling `curve` adds optional `funcfield` and `gfm` solely for AG curve ECP decoding. `internals` is visibility-only, not a compatibility promise. There is no placeholder parallel feature.
+Default `std` and `simd` forward to the lower owners (`simd512` opts into AVX-512 kernels). No-default-features provides `no_std` plus allocation and scalar arithmetic. Default and `--no-default-features` direct runtime dependencies are strictly `fgf` and `poly-ring` with SemVer caret floors; the genus-0 scalar engine remains matrix- and FFT-free. Enabling `coupled` adds optional `polymat` for shifted weak Popov reduction in `SimultaneousPade` and `reconstruct_simultaneous`. Enabling `curve` adds optional `funcfield` and `gfm` solely for AG curve ECP decoding. `internals` is visibility-only, not a compatibility promise. There is no placeholder parallel feature.
 
-Edition 2024, MSRV 1.93, MIT. Coupled/interleaved key equations and curve Welch–Berlekamp reconstruction remain outside this release.
+Edition 2024, MSRV 1.93, MIT. Curve Welch–Berlekamp reconstruction remains outside this release.

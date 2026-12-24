@@ -5,6 +5,8 @@ mod common;
 
 mod backends;
 mod budget;
+#[cfg(feature = "coupled")]
+mod coupled;
 #[cfg(feature = "curve")]
 mod curve;
 mod decode;

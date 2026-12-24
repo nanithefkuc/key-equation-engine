@@ -97,6 +97,31 @@ non-zero-skipping `scalar::dot_product`):
 | `curve/hermitian_gf16_diff_syndromes/n64_t9` | Hermitian `GF(16)` dual `C_Omega(D, 36 P_inf)`, `n = 64`, `t = 9` (syndrome-only) | 85.51 / 180.24 | 45.85 / 96.01 |
 | `curve/rational_gf256_erasure/n32_e4_t6` | Rational `GF(256)` primal `C_L(D, 15 P_inf)`, `n = 32`, `e = 4`, `t = 6` | 7.78 / 15.18 | 5.73 / 11.30 |
 
+## Coupled / Simultaneous Decoding (`coupled` Feature)
+
+Warmed `CoupledDecodeScratch` and `SimultaneousScratch`, 3-round medians under
+`etale-bench` (`precision`, `RAYON_NUM_THREADS=1`, `setarch -R`,
+`--warm-up-time 0.4 --measurement-time 1.2 --sample-size 30`; `<= 2.18%` spread
+on Golden Cove and `<= 4.46%` spread on Willow Cove across all cells):
+
+### Collaborative Syndrome Decoding (`RS(63, 47)` over `GF(2^8)`)
+
+| Rows `l` | `MultiSequenceBm` (`ns/op`) | `SimultaneousPade` (`ns/op`) |
+| ---: | ---: | ---: |
+| 1 | 1154.1 / 2350.7 | 1334.8 / 2760.6 |
+| 2 | 2857.2 / 5758.8 | 2914.2 / 6628.4 |
+| 4 | 7680.7 / 15519 | 7374.6 / 16595 |
+| 8 | 23100 / 46411 | 21174 / 45870 |
+
+### Simultaneous Rational Reconstruction (`m = 24, k = 10` over `GF(2^8)`)
+
+| Rows `l` | `reconstruct_simultaneous_into` (`ns/op`) |
+| ---: | ---: |
+| 1 | 569.32 / 1156.3 |
+| 2 | 1361.7 / 2697.9 |
+| 4 | 3856.4 / 7309.9 |
+| 8 | 10945 / 20438 |
+
 ## Unstable Cells
 
 | Cell | Host | Observed Spread | Note |

@@ -333,6 +333,7 @@ dependencies = [
  "gfm",
  "order-domain",
  "poly-ring",
+ "polymat",
  "proptest",
  "wchannel",
 ]

@@ -169,4 +169,20 @@ mod internals {
         locator_vanishes_on_erasures::<Mersenne31>(&[4, 9]);
         locator_vanishes_on_erasures::<Gf16>(&[]);
     }
+
+    #[test]
+    fn locate_into_finds_erasure_locator_roots() {
+        use key_equation_engine::internals::{locate_into, position_points_into};
+        let params = RsParams::<Gf8B>::new(15, 9, 1);
+        let mut locator = Polynomial::zero();
+        let mut swap = Polynomial::zero();
+        locator_into(&params, &[2, 7, 13], &mut locator, &mut swap).expect("locator");
+        let mut pts = Vec::new();
+        position_points_into(&params, &mut pts);
+        let mut eval = MultipointScratch::new();
+        let mut values = Vec::new();
+        let mut positions = Vec::new();
+        locate_into(&locator, &pts, &mut eval, &mut values, &mut positions).expect("locate");
+        assert_eq!(positions, vec![2, 7, 13]);
+    }
 }

@@ -61,6 +61,8 @@ pub enum DecodeError {
         /// Maximum recoverable erasure count.
         limit: usize,
     },
+    /// Coupled decoding found a tied or rank-deficient solution that is not unique.
+    Ambiguous,
     /// An upstream polynomial buffer could not be reserved.
     AllocationFailed {
         /// Operation name.
@@ -92,6 +94,7 @@ impl fmt::Display for DecodeError {
             Self::TooManyErasures { count, limit } => {
                 write!(f, "{count} erasures exceed budget {limit}")
             }
+            Self::Ambiguous => f.write_str("ambiguous coupled decoding solution"),
             Self::AllocationFailed { context } => {
                 write!(f, "could not reserve a buffer for {context}")
             }
@@ -106,6 +109,8 @@ impl core::error::Error for DecodeError {}
 pub enum ReconstructionError {
     /// No admissible numerator/denominator pair was found within the bounds.
     Undecodable,
+    /// Shifted weak Popov reduction found a tie, so no unique solution is certified.
+    Ambiguous,
     /// An upstream polynomial reservation failed.
     AllocationFailed {
         /// Operation name.
@@ -125,6 +130,7 @@ impl fmt::Display for ReconstructionError {
             Self::Undecodable => {
                 f.write_str("data admits no ratio within the reconstruction bounds")
             }
+            Self::Ambiguous => f.write_str("simultaneous reconstruction solution is not unique"),
             Self::AllocationFailed { context } => {
                 write!(
                     f,
