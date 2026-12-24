@@ -23,8 +23,9 @@ use key_equation_engine::keyeq::BerlekampMassey;
 use key_equation_engine::params::RsParams;
 use order_domain::bounds::CheckMask;
 use poly_ring::poly::Polynomial;
+use wchannel::pattern::mask_to_support_into;
 use wchannel::rng::Seed;
-use wchannel::symbol::SymbolChannel;
+use wchannel::symbol::{ErasedFill, SymbolChannel};
 
 use crate::common::{self, Gf8B, Gf16 as Gf65536, advance, distinct_positions, inject, noise_elem};
 
@@ -1284,11 +1285,14 @@ fn wchannel_noisy_sweeps_over_hermitian_gf16() {
         let counts = ch
             .apply_in_place(&mut syms, &mut erased_flags)
             .expect("apply");
-        let erased: Vec<usize> = erased_flags
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &f)| f.then_some(i))
-            .collect();
+        let mut erased = vec![0usize; n];
+        let n_erased = mask_to_support_into(&erased_flags, &mut erased);
+        erased.truncate(n_erased);
+        // Poison erased symbols via isolated `Domain::ErasureFill` to test unknown erasure payloads.
+        let hidden = ch
+            .fill_erased_in_place(&mut syms, &erased_flags, ErasedFill::Distinct)
+            .expect("fill erased");
+        assert_eq!(hidden, counts.erasures);
 
         let mut received: Vec<u8> = syms
             .iter()
@@ -1298,9 +1302,6 @@ fn wchannel_noisy_sweeps_over_hermitian_gf16() {
                 b[0]
             })
             .collect();
-        // Corrupt erased symbols to random nonzero offsets to simulate unknown erasure payloads.
-        let mut st = 0xBEEF ^ frame;
-        inject::<Gf16>(&mut received, &erased, &mut st);
 
         let before = received.clone();
         let res = dec.decode_with_erasures_into(&mut received, &erased, &mut ws);

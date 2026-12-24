@@ -56,7 +56,7 @@ funcfield = { version = "0.1.1", default-features = false, optional = true }
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
-wchannel = { git = "https://github.com/nanithefkuc/wchannel", tag = "v0.2.0" }
+wchannel = { git = "https://github.com/nanithefkuc/wchannel", tag = "v0.2.1" }
 fengrao-engine = { version = "0.1.1", default-features = false }
 order-domain = { version = "0.1.1", default-features = false }
 

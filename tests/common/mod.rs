@@ -17,6 +17,9 @@ use fgf::{
 
 use key_equation_engine::params::RsParams;
 use poly_ring::poly::Polynomial;
+use wchannel::pattern::PatternSampler;
+use wchannel::rng::Seed;
+use wchannel::symbol::SymbolChannel;
 
 /// The AES `0x11B` GF(2^8) row: derived generator `0x03`.
 pub type Gf8B = FiniteField<2, 8, binary::Polynomial<{ binary::AES }>>;
@@ -115,29 +118,27 @@ pub fn horner_syndromes<F: FieldBuffer + HasGenerator>(
     values
 }
 
-/// `count` distinct positions below `n` from the LCG stream.
+/// `count` distinct positions below `n` via `wchannel::pattern::PatternSampler`.
 pub fn distinct_positions(n: usize, count: usize, seed: u64) -> Vec<usize> {
-    let mut state = seed;
-    let mut chosen = Vec::with_capacity(count);
-    while chosen.len() < count {
-        let position = usize::try_from(advance(&mut state) % (n as u64)).expect("position");
-        if !chosen.contains(&position) {
-            chosen.push(position);
-        }
-    }
-    chosen
+    PatternSampler::new(Seed::new(seed).stream(0)).support(n, count)
 }
 
 /// Flip `positions.len()` symbols of a packed word by random nonzero
-/// magnitudes, returning the magnitudes.
+/// magnitudes drawn via `wchannel::symbol::SymbolChannel`, returning the magnitudes.
 pub fn inject<F: FieldBuffer>(
     word: &mut [u8],
     positions: &[usize],
     state: &mut u64,
 ) -> Vec<Elem<F>> {
+    let key = Seed::new(advance(state)).stream(0);
+    let mut ch = SymbolChannel::qsc(key, F::ORDER, 0.0).expect("symbol channel");
+    let mut offsets = vec![0u128; positions.len()];
+    let idx: Vec<usize> = (0..positions.len()).collect();
+    ch.substitute_at_in_place(&mut offsets, &idx)
+        .expect("nonzero offsets");
     let mut magnitudes = Vec::with_capacity(positions.len());
-    for &position in positions {
-        let magnitude = nonzero_elem::<F>(state);
+    for (&position, &offset) in positions.iter().zip(&offsets) {
+        let magnitude = Elem::<F>::from_index(offset).expect("valid field element");
         let start = position * F::BYTES;
         let current = F::decode(&word[start..start + F::BYTES]);
         F::encode(&mut word[start..start + F::BYTES], current.add(magnitude));

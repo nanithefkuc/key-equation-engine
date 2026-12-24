@@ -12,6 +12,8 @@ use key_equation_engine::error::DecodeError;
 use key_equation_engine::keyeq::Euclidean;
 use key_equation_engine::params::RsParams;
 use key_equation_engine::syndrome::syndromes;
+use wchannel::pattern::PatternSampler;
+use wchannel::rng::Seed;
 
 /// Inject `errors` unflagged and `erasures` flagged corruptions, decode
 /// with erasures, and verify: sent word recovered, all corrupted positions
@@ -30,16 +32,17 @@ fn mixed_case<F: FieldBuffer + HasGenerator>(
     let sent = common::random_codeword(&params, seed);
     let mut received = sent.clone();
 
-    let mut error_positions = common::distinct_positions(n, errors, seed ^ 0x1E37);
-    let mut erasure_positions = Vec::new();
-    for candidate in common::distinct_positions(n, errors + erasures, seed ^ 0x2E37) {
-        if erasure_positions.len() < erasures && !error_positions.contains(&candidate) {
-            erasure_positions.push(candidate);
-        }
-    }
-    error_positions.retain(|position| !erasure_positions.contains(position));
-    error_positions.sort();
-    erasure_positions.sort();
+    let mut error_positions = vec![0usize; errors];
+    let mut erasure_positions = vec![0usize; erasures];
+    let mut pos_scratch = vec![0usize; n];
+    PatternSampler::new(Seed::new(seed).stream(1)).error_erasure_support_into(
+        n,
+        &mut error_positions,
+        &mut erasure_positions,
+        &mut pos_scratch,
+    );
+    error_positions.sort_unstable();
+    erasure_positions.sort_unstable();
     let mut state = seed ^ 0x3E37;
     let error_magnitudes = common::inject::<F>(&mut received, &error_positions, &mut state);
     let erasure_magnitudes = common::inject::<F>(&mut received, &erasure_positions, &mut state);
